@@ -83,7 +83,9 @@ class NaviListener : NotificationListenerService() {
         add("요약", ex?.getCharSequence(Notification.EXTRA_SUMMARY_TEXT))
         ex?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { add("줄", it) }
         add("티커", n.tickerText)
-        return out
+        // 그림 설명은 맨 뒤로 (안내 글자가 있으면 그것을 먼저 쓰도록)
+        val (desc, rest) = out.partition { it.first.endsWith("-설명") }
+        return rest + desc
     }
 
     // 직접 그린 알림 화면을 이 앱 안에서 펼쳐서 글자·그림 설명을 읽음

@@ -17,7 +17,7 @@ adb logcat -c
 adb shell am start -n com.nhn.android.nmap/dev.notaejung.fakenmap.FakeActivity --es cmd plain
 sleep 4
 # 2) 같은 알림이 거리만 바뀜: "150m 앞 좌회전" (새 회전 아님 → new=false 여야 함)
-adb shell am start -n com.nhn.android.nmap/dev.notaejung.fakenmap.FakeActivity --es cmd plain --es title "150m 앞 좌회전"
+adb shell am start -n com.nhn.android.nmap/dev.notaejung.fakenmap.FakeActivity --es cmd plain --es title "'150m 앞 좌회전'"
 sleep 4
 # 3) 직접 그린 알림: 120m / 우회전 (새 회전 → new=true)
 adb shell am start -n com.nhn.android.nmap/dev.notaejung.fakenmap.FakeActivity --es cmd custom
