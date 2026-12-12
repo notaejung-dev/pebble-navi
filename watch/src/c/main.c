@@ -1,7 +1,7 @@
 // Pebble Time 2용 "길안내" 워치앱
 // - 폰 도우미(길안내 도우미 앱)가 네이버지도 길안내 알림을 읽어 보내 주는 안내를 크게 보여 줌
 // - 화면: 위 막대(상태) / 방향 그림 / 거리 / 안내 글 / 보조 줄
-// - 새 회전 안내가 오면 진동 (도착은 긴 진동)
+// - 새 회전 안내가 오면 진동 (도착은 긴 진동), 길안내 중에는 화면 불을 계속 켜 둠 (나가면 원래대로)
 // - 지도 화면: 폰이 보내 주는 네이버 지도 그림(200×228) 위에 안내 막대 + 내 위치 점
 // - 위·아래 버튼: 지도 화면 ↔ 큰 화살표 화면, 가운데 버튼: 폰에 현재 안내 다시 요청, 뒤로 버튼: 앱 종료
 #include <pebble.h>
@@ -316,10 +316,13 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
       light_enable_interaction();   // 잠깐 화면 불 켜기
     }
     set_top("안내 중");
+    light_enable(true);    // 길안내 중에는 화면 불을 계속 켜 둠
   } else if (s_state == STATE_END) {
     set_top("끝");
+    light_enable(false);   // 안내 끝: 불을 원래대로(자동으로 꺼짐)
   } else {
     set_top("준비됨");
+    light_enable(false);
   }
   layer_mark_dirty(s_canvas);
 }
@@ -437,6 +440,7 @@ static void init(void) {
 }
 
 static void deinit(void) {
+  light_enable(false);   // 왼쪽(뒤로) 버튼으로 나가거나 앱이 닫힐 때: 불을 원래대로
   window_destroy(s_win);
   if (s_map) gbitmap_destroy(s_map);
 }
