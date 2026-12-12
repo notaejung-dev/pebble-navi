@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:label="FakeNMap">
+        <!-- 시험 명령을 받는 화면: plain=일반 알림, custom=직접 그린 알림, cancel=알림 지우기 -->
+        <activity android:name="dev.notaejung.fakenmap.FakeActivity" android:exported="true" android:launchMode="singleTop" />
+    </application>
+</manifest>

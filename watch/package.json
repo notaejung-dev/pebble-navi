@@ -1,0 +1,45 @@
+{
+  "name": "pebble-navi",
+  "author": "TAEJUNG NOH",
+  "version": "1.0.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "길안내",
+    "uuid": "b84ad66b-72dc-4542-8d0a-6ab2ae65c82f",
+    "sdkVersion": "3",
+    "enableMultiJS": false,
+    "targetPlatforms": ["emery"],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": {
+      "CMD": 1,
+      "STATE": 2,
+      "DIST": 3,
+      "MAIN": 4,
+      "SUB": 5,
+      "DIR": 6,
+      "VIBE": 7
+    },
+    "companionApp": {
+      "android": {
+        "url": "https://github.com/notaejung-dev/pebble-navi/releases/latest",
+        "apps": [
+          { "package": "dev.notaejung.navihelper" }
+        ]
+      }
+    },
+    "resources": {
+      "media": [
+        {
+          "name": "MENU_ICON",
+          "type": "bitmap",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        }
+      ]
+    }
+  }
+}

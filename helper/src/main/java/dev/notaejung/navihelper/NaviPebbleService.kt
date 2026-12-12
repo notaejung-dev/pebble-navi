@@ -1,0 +1,36 @@
+package dev.notaejung.navihelper
+
+import io.rebble.pebblekit2.client.BasePebbleListenerService
+import io.rebble.pebblekit2.common.model.PebbleDictionary
+import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
+import io.rebble.pebblekit2.common.model.ReceiveResult
+import io.rebble.pebblekit2.common.model.WatchIdentifier
+import java.util.UUID
+
+/**
+ * 시계 길안내 앱에서 오는 메시지를 받는 서비스.
+ * 시계 앱이 열리면 인사(CMD 1)를 보내므로, 그때 지금 안내 상태를 보내 줌.
+ */
+class NaviPebbleService : BasePebbleListenerService() {
+
+    override suspend fun onMessageReceived(
+        watchappUUID: UUID,
+        data: PebbleDictionary,
+        watch: WatchIdentifier,
+    ): ReceiveResult {
+        if (watchappUUID != WatchBridge.APP_UUID) return ReceiveResult.Nack
+        WatchBridge.watchAppOpen = true
+        val cmd = (data[1u] as? PebbleDictionaryItem.UInt8)?.value?.toInt()
+            ?: (data[1u]?.value as? Number)?.toInt()
+        if (cmd == 1) WatchBridge.sendCurrent(applicationContext)   // 시계 앱이 막 열림
+        return ReceiveResult.Ack
+    }
+
+    override fun onAppOpened(watchappUUID: UUID, watch: WatchIdentifier) {
+        if (watchappUUID == WatchBridge.APP_UUID) WatchBridge.watchAppOpen = true
+    }
+
+    override fun onAppClosed(watchappUUID: UUID, watch: WatchIdentifier) {
+        if (watchappUUID == WatchBridge.APP_UUID) WatchBridge.watchAppOpen = false
+    }
+}
