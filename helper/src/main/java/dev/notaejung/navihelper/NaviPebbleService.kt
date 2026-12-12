@@ -23,12 +23,6 @@ class NaviPebbleService : BasePebbleListenerService() {
         val cmd = (data[1u] as? PebbleDictionaryItem.UInt8)?.value?.toInt()
             ?: (data[1u]?.value as? Number)?.toInt()
         if (cmd == 1) WatchBridge.sendCurrent(applicationContext)   // 시계 앱이 막 열림
-        if (cmd == 2) {                                              // 사용자가 뒤로 버튼으로 직접 나감
-            WatchBridge.watchAppOpen = false
-            if (NaviStore.active) NaviStore.userClosed = true          // 이번 길안내 동안 다시 열지 않음
-            android.util.Log.i(NaviStore.TAG, "WATCH BYE userClosed=${NaviStore.userClosed}")
-            NaviStore.changed()
-        }
         return ReceiveResult.Ack
     }
 
