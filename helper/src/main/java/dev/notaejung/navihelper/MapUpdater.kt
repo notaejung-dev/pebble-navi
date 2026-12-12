@@ -44,7 +44,10 @@ object MapUpdater {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun clientId(ctx: Context) = prefs(ctx).getString("id", "").orEmpty()
     fun clientSecret(ctx: Context) = prefs(ctx).getString("secret", "").orEmpty()
-    fun level(ctx: Context) = prefs(ctx).getInt("level", 16)
+    const val LEVEL_MIN = 12     // 확대 단계 범위: 12(넓게) ~ 15(자세히)
+    const val LEVEL_MAX = 15
+    // 저장된 확대 단계 (범위 밖이면 가장 가까운 값으로 맞춤, 처음엔 14)
+    fun level(ctx: Context) = prefs(ctx).getInt("level", 14).coerceIn(LEVEL_MIN, LEVEL_MAX)
     fun hasKey(ctx: Context) = clientId(ctx).isNotBlank() && clientSecret(ctx).isNotBlank()
     fun saveKey(ctx: Context, id: String, secret: String) =
         prefs(ctx).edit().putString("id", id.trim()).putString("secret", secret.trim()).apply()
@@ -118,7 +121,7 @@ object MapUpdater {
     // ---- 네이버 Static Map 받기 ----
 
     /**
-     * 확대 단계 level, 해상도 2배(scale=2)로 100×114 를 요청 → 실제 그림은 200×228.
+     * 확대 단계 level(12~15), 해상도 2배(scale=2)로 100×114 를 요청 → 실제 그림은 200×228.
      * 같은 넓이를 글자 크게 받으려고 2배 해상도를 씀. png8(8비트)로 받아 크기를 줄임.
      */
     private fun fetch(ctx: Context, lng: Double, lat: Double): ByteArray {

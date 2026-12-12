@@ -219,9 +219,9 @@ class MainActivity : Activity() {
         }
         // 확대 단계: 숫자가 클수록 좁은 곳을 크게
         val lv = MapUpdater.level(this)
-        line("지도 확대 단계: $lv  (15 넓게 ~ 18 자세히)", ok = null)
+        line("지도 확대 단계: $lv  (${MapUpdater.LEVEL_MIN} 넓게 ~ ${MapUpdater.LEVEL_MAX} 자세히)", ok = null)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (n in 15..18) row.addView(Button(this).apply {
+        for (n in MapUpdater.LEVEL_MIN..MapUpdater.LEVEL_MAX) row.addView(Button(this).apply {
             text = if (n == lv) "[$n]" else "$n"
             setOnClickListener { MapUpdater.saveLevel(this@MainActivity, n); render() }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
