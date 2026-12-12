@@ -40,7 +40,18 @@ class FakeActivity : Activity() {
                     .setOngoing(true)
                     .build())
             }
-            "cancel" -> nm.cancel(1)
+            // 3) 실제 네이버지도 도보 길안내 알림과 같은 모양 (채널 350_WALK_NAVIGATION, 분류 service)
+            "naver" -> {
+                nm.createNotificationChannel(NotificationChannel("350_WALK_NAVIGATION", "도보 길안내", NotificationManager.IMPORTANCE_LOW))
+                nm.notify(501, Notification.Builder(this, "350_WALK_NAVIGATION")
+                    .setSmallIcon(android.R.drawable.ic_dialog_map)
+                    .setContentTitle(i.getStringExtra("title") ?: "")
+                    .setContentText(i.getStringExtra("text") ?: "")
+                    .setCategory(Notification.CATEGORY_SERVICE)
+                    .setOngoing(true)
+                    .build())
+            }
+            "cancel" -> { nm.cancel(1); nm.cancel(501) }
         }
     }
 }

@@ -31,6 +31,18 @@ sleep 4
 adb shell am start -n dev.notaejung.navihelper/.MainActivity
 sleep 3
 adb exec-out screencap -p > $OUT/2-ended.png
+# 5) 실제 네이버지도 기록과 같은 모양: 시작 → 오른쪽 방향 8m → 6m → 목적지 45m → 종료 → 알림 사라짐
+nv() { adb shell am start -n com.nhn.android.nmap/dev.notaejung.fakenmap.FakeActivity --es cmd naver --es title "'$1'" --es text "'$2'"; sleep 3; }
+nv "길안내를 시작합니다." "구미신당초등학교까지 이동"
+nv "오른쪽 방향" "8m 남음"
+nv "오른쪽 방향" "6m 남음"
+nv "구미신당초등학교" "45m 남음"
+adb shell am start -n dev.notaejung.navihelper/.MainActivity
+sleep 3
+adb exec-out screencap -p > $OUT/3-naver-dest.png
+nv "길안내를 종료합니다." "구미신당초등학교 주변 도착"
+adb shell am start -n com.nhn.android.nmap/dev.notaejung.fakenmap.FakeActivity --es cmd cancel
+sleep 4
 adb logcat -d -s NAVI:I > $OUT/navi.log
 adb logcat -d > $OUT/logcat-full.txt
 cat $OUT/navi.log
@@ -39,6 +51,12 @@ grep -q "GUIDE dist=200m main=좌회전 .*dir=1 new=true" $OUT/navi.log || { ech
 grep -q "GUIDE dist=150m main=좌회전 .*dir=1 new=false" $OUT/navi.log || { echo "FAIL 2: 거리만 바뀐 알림을 새 회전으로 봄"; PASS=0; }
 grep -q "GUIDE dist=120m .*dir=2 new=true" $OUT/navi.log || { echo "FAIL 3: 직접 그린 알림(120m 우회전)을 못 읽음"; PASS=0; }
 grep -q "GUIDE END" $OUT/navi.log || { echo "FAIL 4: 알림이 사라져도 안내 끝을 모름"; PASS=0; }
-if [ $PASS = 1 ]; then echo "PASS: 가짜 네이버지도 알림 4가지 모두 맞게 처리" > $OUT/result.txt
+grep -q "GUIDE dist= main=길안내 시작 sub=구미신당초등학교까지 이동 dir=0 new=true" $OUT/navi.log || { echo "FAIL 5: 네이버 시작 알림"; PASS=0; }
+grep -q "GUIDE dist=8m main=오른쪽 방향 sub= dir=2 new=true" $OUT/navi.log || { echo "FAIL 6: 네이버 '오른쪽 방향 8m 남음'"; PASS=0; }
+grep -q "GUIDE dist=6m main=오른쪽 방향 sub= dir=2 new=false" $OUT/navi.log || { echo "FAIL 7: 거리만 바뀐 네이버 알림"; PASS=0; }
+grep -q "GUIDE dist=45m main=구미신당초등학교 sub=목적지까지 dir=7 new=true" $OUT/navi.log || { echo "FAIL 8: 목적지까지 남은 거리"; PASS=0; }
+grep -q "GUIDE dist= main=도착 sub=구미신당초등학교 dir=5 new=true" $OUT/navi.log || { echo "FAIL 9: 네이버 종료(도착) 알림"; PASS=0; }
+[ "$(grep -c 'GUIDE END' $OUT/navi.log)" -ge 2 ] || { echo "FAIL 10: 네이버 알림이 사라져도 안내 끝을 모름"; PASS=0; }
+if [ $PASS = 1 ]; then echo "PASS: 가짜 알림 10가지 모두 맞게 처리 (네이버 실제 모양 포함)" > $OUT/result.txt
 else echo "FAIL: navi.log 확인" > $OUT/result.txt; fi
 cat $OUT/result.txt

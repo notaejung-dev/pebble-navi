@@ -37,9 +37,11 @@ object NaviStore {
     // ---- 안내 처리 ----
 
     // 새 안내 글이 들어옴 (진짜 알림이든 시험이든 같은 길로)
-    fun onGuide(ctx: Context, key: String, texts: List<String>) {
+    fun onGuide(ctx: Context, key: String, texts: List<String>) = onGuide(ctx, key, texts, GuideParser.parse(texts))
+
+    // 이미 해석한 안내로 처리 (네이버 전용 해석에서 씀)
+    fun onGuide(ctx: Context, key: String, texts: List<String>, g: Guide) {
         endRunnable?.let { main.removeCallbacks(it) }; endRunnable = null
-        val g = GuideParser.parse(texts)
         val wasActive = active
         val newTurn = lastGuide?.key != g.key   // 안내 글(숫자 뺀 것)이 바뀌면 새 회전
         active = true

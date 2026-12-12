@@ -22,6 +22,7 @@ object GuideParser {
     const val DIR_UTURN = 4
     const val DIR_GOAL = 5
     const val DIR_CROSS = 6
+    const val DIR_DEST = 7      // 다음 안내 지점이 목적지 (목적지까지 남은 거리)
 
     // 거리: "200m", "200 m", "1.2km", "1,2 km", "200미터"
     private val distRe = Regex("""(\d+(?:[.,]\d+)?)\s*(km|㎞|m|㎙|킬로미터|미터)(?![a-zA-Z])""", RegexOption.IGNORE_CASE)
@@ -81,5 +82,33 @@ object GuideParser {
 
     // 줄 전체가 거리뿐인지 ("200m", "200 m 앞")
     private fun isDistanceOnly(s: String): Boolean =
-        s.replace(distRe, "").replace("앞", "").isBlank() && distRe.containsMatchIn(s)
+        s.replace(distRe, "").replace("앞", "").replace("남음", "").isBlank() && distRe.containsMatchIn(s)
+
+    /**
+     * 네이버지도 도보 길안내 알림 전용 해석 (2026-12-12 실기 기록 기준).
+     * 알림 모양: 제목 = 다음 회전("오른쪽 방향") 또는 목적지 이름, 본문 = "8m 남음"
+     * 시작: 제목 "길안내를 시작합니다." / 본문 "○○까지 이동"
+     * 끝:   제목 "길안내를 종료합니다." / 본문 "○○ 주변 도착"
+     */
+    fun parseNaver(title: String, body: String): Guide {
+        val t = title.trim()
+        val b = body.trim()
+        return when {
+            t.contains("길안내를 시작") ->
+                Guide("", "길안내 시작", b, DIR_NONE, "start")
+            t.contains("길안내를 종료") ->
+                Guide("", "도착", b.removeSuffix("주변 도착").trim().ifEmpty { b }, DIR_GOAL, "goal")
+            else -> {
+                val dist = findDist(b) ?: findDist(t) ?: ""
+                val dir = dirOf(t)
+                if (dir == DIR_NONE) {
+                    // 방향 낱말이 없으면 제목은 목적지 이름 → 목적지까지 남은 거리
+                    Guide(dist, t.ifEmpty { "목적지" }, "목적지까지", DIR_DEST, "dest|$t")
+                } else {
+                    val main = t.replace(distRe, " ").replace(Regex("""\s+"""), " ").trim()
+                    Guide(dist, main, "", dir, (main + "|" + dir).replace(Regex("""[\d.,]"""), ""))
+                }
+            }
+        }
+    }
 }

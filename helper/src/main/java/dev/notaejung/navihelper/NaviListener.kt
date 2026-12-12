@@ -52,8 +52,20 @@ class NaviListener : NotificationListenerService() {
             "채널=${n.channelId} 직접그림=${n.contentView != null}/${n.bigContentView != null}"
         NaviStore.addLog(this, head, parts.joinToString("\n") { "  ${it.first}: ${it.second}" })
 
-        // 안내로 볼지 판단: (고정 알림이고 거리나 방향이 있음) 또는 (거리와 방향이 둘 다 있음)
         val texts = parts.map { it.second }
+
+        // 네이버지도 도보 길안내 채널이면 전용 해석 (제목 = 회전 안내, 본문 = 거리)
+        if (n.channelId?.contains("NAVIGATION", ignoreCase = true) == true) {
+            val ex = n.extras
+            val title = ex?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val body = ex?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            if (title.isNotBlank() || body.isNotBlank()) {
+                NaviStore.onGuide(this, sbn.key, texts, GuideParser.parseNaver(title, body))
+                return
+            }
+        }
+
+        // 그 밖의 알림: (고정 알림이고 거리나 방향이 있음) 또는 (거리와 방향이 둘 다 있음)이면 안내로 봄
         val g = GuideParser.parse(texts)
         val hasDist = g.dist.isNotEmpty()
         val hasDir = g.dir != GuideParser.DIR_NONE

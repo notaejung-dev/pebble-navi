@@ -19,7 +19,7 @@
 enum { CMD_HELLO = 1 };
 enum { STATE_WAIT = 0, STATE_GUIDE = 1, STATE_END = 2, STATE_CONNECTING = 9 };
 // 방향 번호 (폰 GuideParser.kt 의 DIR_ 와 같음)
-enum { DIR_NONE = 0, DIR_LEFT, DIR_RIGHT, DIR_STRAIGHT, DIR_UTURN, DIR_GOAL, DIR_CROSS };
+enum { DIR_NONE = 0, DIR_LEFT, DIR_RIGHT, DIR_STRAIGHT, DIR_UTURN, DIR_GOAL, DIR_CROSS, DIR_DEST };
 
 static Window *s_win;
 static Layer *s_canvas;
@@ -89,6 +89,7 @@ static void draw_dir(GContext *ctx, GRect r, int dir) {
       }
       break;
     case DIR_GOAL:       // 도착: 과녁
+    case DIR_DEST:       // 목적지로 가는 중: 같은 과녁
       graphics_fill_circle(ctx, GPoint(cx, cy), 32);
       graphics_context_set_fill_color(ctx, GREEN);
       graphics_fill_circle(ctx, GPoint(cx, cy), 21);
@@ -275,7 +276,8 @@ static void demo_show(int i) {
     { STATE_GUIDE, DIR_STRAIGHT, "80m", "직진", "" },
     { STATE_GUIDE, DIR_UTURN, "30m", "유턴", "" },
     { STATE_GUIDE, DIR_CROSS, "15m", "횡단보도", "건너서 직진" },
-    { STATE_GUIDE, DIR_GOAL, "", "목적지에 도착했습니다", "" },
+    { STATE_GUIDE, DIR_DEST, "45m", "구미신당초등학교", "목적지까지" },
+    { STATE_GUIDE, DIR_GOAL, "", "도착", "구미신당초등학교" },
     { STATE_WAIT, 0, "", "", "" },
   };
   int n = sizeof(d) / sizeof(d[0]);
