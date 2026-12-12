@@ -11,8 +11,8 @@ android {
         applicationId = "dev.notaejung.navihelper"
         minSdk = 26          // 안드로이드 8 이상
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
     }
 
     // 서명: 빌드할 때마다 같은 열쇠로 서명해야 새 버전을 지우지 않고 덮어 설치할 수 있음

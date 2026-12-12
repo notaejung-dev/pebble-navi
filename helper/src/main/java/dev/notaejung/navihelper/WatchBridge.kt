@@ -86,7 +86,7 @@ object WatchBridge {
         lastSentAt = now
         lastSentDist = g.dist
         scope.launch {
-            if (reopen && !watchAppOpen) {
+            if (reopen && !watchAppOpen && !NaviStore.userClosed) {   // 사용자가 직접 나갔으면 다시 열지 않음
                 try { sender(ctx).startAppOnTheWatch(APP_UUID) } catch (_: Exception) { }
                 delay(1500)   // 앱이 열릴 시간
             }

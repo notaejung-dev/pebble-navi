@@ -24,6 +24,7 @@ object NaviStore {
     var lastGuide: Guide? = null       // 마지막으로 읽은 안내
     var lastTexts: List<String> = emptyList()
     var lastWatchResult = ""           // 마지막 시계 전송 결과 (화면 표시용)
+    @Volatile var userClosed = false   // 이번 길안내 중에 사용자가 시계 앱을 직접 나갔는지 (그러면 다시 열지 않음)
 
     private val main = Handler(Looper.getMainLooper())
     private val watchers = mutableListOf<() -> Unit>()
@@ -49,7 +50,12 @@ object NaviStore {
         lastGuide = g
         lastTexts = texts
         Log.i(TAG, "GUIDE dist=${g.dist} main=${g.main} sub=${g.sub} dir=${g.dir} new=$newTurn")
-        if (!wasActive) WatchBridge.startWatchApp(ctx)       // 안내 시작: 시계 앱 자동으로 열기
+        // 새 길안내 시작(처음이거나 네이버 '길안내를 시작합니다'): '직접 나감'을 풀고 시계 앱 자동으로 열기
+        val newRoute = !wasActive || (g.key == "start" && newTurn)
+        if (newRoute) {
+            userClosed = false
+            WatchBridge.startWatchApp(ctx)
+        }
         WatchBridge.sendGuide(ctx, g, vibrate = newTurn, reopen = newTurn)
         if (key != "test") MapUpdater.onGuide(ctx, newTurn)   // 조건이 맞으면 지도도 갱신 (시험 안내 제외)
         changed()

@@ -15,9 +15,9 @@
 #define SUB_Y 198       // 보조 줄 위치
 
 // ---- 폰과 주고받는 약속 (폰 도우미 WatchBridge.kt 와 같아야 함) ----
-// 시계→폰 CMD: 1=인사(지금 안내 달라)
+// 시계→폰 CMD: 1=인사(지금 안내 달라), 2=사용자가 뒤로 버튼으로 직접 나감(이번 길안내 동안 다시 열지 말 것)
 // 폰→시계 STATE: 0=기다림, 1=안내 중(DIST, MAIN, SUB, DIR, VIBE), 2=안내 끝
-enum { CMD_HELLO = 1 };
+enum { CMD_HELLO = 1, CMD_BYE = 2 };
 enum { STATE_WAIT = 0, STATE_GUIDE = 1, STATE_END = 2, STATE_CONNECTING = 9 };
 // 방향 번호 (폰 GuideParser.kt 의 DIR_ 와 같음)
 enum { DIR_NONE = 0, DIR_LEFT, DIR_RIGHT, DIR_STRAIGHT, DIR_UTURN, DIR_GOAL, DIR_CROSS, DIR_DEST };
@@ -360,7 +360,25 @@ static void toggle_view(ClickRecognizerRef r, void *ctx) {
   layer_mark_dirty(s_canvas);
 }
 
+// 왼쪽(뒤로) 버튼: 폰에 '직접 나감'을 알리고 앱 닫기
+// (알림이 시계를 떠날 시간을 조금 준 뒤 닫음, 못 보내도 그냥 닫음)
+static void bye_timer_cb(void *data) {
+  window_stack_pop_all(false);
+}
+
+static void back_click(ClickRecognizerRef r, void *ctx) {
+  DictionaryIterator *it;
+  if (app_message_outbox_begin(&it) == APP_MSG_OK) {
+    dict_write_uint8(it, MESSAGE_KEY_CMD, CMD_BYE);
+    app_message_outbox_send();
+    app_timer_register(300, bye_timer_cb, NULL);
+  } else {
+    window_stack_pop_all(false);
+  }
+}
+
 static void click_config(void *ctx) {
+  window_single_click_subscribe(BUTTON_ID_BACK, back_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
   window_single_click_subscribe(BUTTON_ID_UP, toggle_view);
   window_single_click_subscribe(BUTTON_ID_DOWN, toggle_view);

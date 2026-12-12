@@ -186,6 +186,7 @@ class MainActivity : Activity() {
             line("안내 없음 — 네이버지도에서 도보 길안내를 시작하면 여기에 나타나요", ok = null)
         }
         if (NaviStore.lastWatchResult.isNotEmpty()) line("시계 전송: ${NaviStore.lastWatchResult}", ok = null)
+        if (NaviStore.active && NaviStore.userClosed) line("시계에서 직접 나가서 이번 길안내 동안은 시계 앱을 다시 열지 않아요", ok = null)
 
         // 3) 지도 설정
         section("3. 지도 설정")
