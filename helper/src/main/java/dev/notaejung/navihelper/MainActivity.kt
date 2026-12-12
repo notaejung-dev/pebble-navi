@@ -1,17 +1,27 @@
 package dev.notaejung.navihelper
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.InputType
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -25,6 +35,9 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private val redraw: () -> Unit = { render() }
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var idInput: EditText       // 다시 그려도 입력 중인 글이 지워지지 않게 한 번만 만듦
+    private lateinit var secretInput: EditText
+    private lateinit var preview: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,7 +46,75 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(24), dp(16), dp(24))
         }
         setContentView(ScrollView(this).apply { addView(root) })
+        idInput = EditText(this).apply { hint = "Client ID"; setSingleLine(); setText(MapUpdater.clientId(this@MainActivity)) }
+        secretInput = EditText(this).apply {
+            hint = "Client Secret"; setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(MapUpdater.clientSecret(this@MainActivity))
+        }
+        preview = ImageView(this).apply { adjustViewBounds = true }
         render()
+        autoTest(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        autoTest(intent)
+    }
+
+    // 자동 시험용(빌드 컴퓨터): 가짜 지도 그림을 64색으로 바꾸고 묶었다가 풀어서 똑같이 돌아오는지 확인
+    private fun autoTest(i: Intent?) {
+        if (i?.getStringExtra("auto") != "maptest") return
+        val bmp = Bitmap.createBitmap(MapUpdater.W, MapUpdater.H, Bitmap.Config.ARGB_8888)
+        for (y in 0 until MapUpdater.H) for (x in 0 until MapUpdater.W) {
+            // 베이지 바탕 + 흰 도로 격자 + 초록 공원 + 파란 물 + 잡음 조금
+            val c = when {
+                x % 50 < 8 || y % 60 < 8 -> Color.WHITE
+                x > 120 && y > 140 -> Color.rgb(200, 230, 190)
+                x < 40 && y < 50 -> Color.rgb(170, 210, 240)
+                (x * 7 + y * 13) % 97 == 0 -> Color.DKGRAY
+                else -> Color.rgb(244, 241, 234)
+            }
+            bmp.setPixel(x, y, c)
+        }
+        val px = MapUpdater.toPebble64(bmp)
+        val enc = MapUpdater.rleEncode(px)
+        val back = MapUpdater.rleDecode(enc)
+        val same = back.contentEquals(px)
+        MapUpdater.lastPreview = MapUpdater.previewOf(px)
+        MapUpdater.lastStatus = "자동 시험 그림 (시계용 ${enc.size}바이트)"
+        Log.i(NaviStore.TAG, "MAPTEST ${if (same) "ok" else "BAD"} raw=${px.size} enc=${enc.size} even=${enc.size % 2 == 0}")
+        render()
+    }
+
+    // 위치 권한 결과가 오면 화면 다시 그림
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        render()
+    }
+
+    // 지도 시험: 지금 위치를 새로 받아(가능하면) 지도를 받고 시계로도 보냄
+    @SuppressLint("MissingPermission")
+    private fun testMap() {
+        MapUpdater.saveKey(this, idInput.text.toString(), secretInput.text.toString())
+        if (!MapUpdater.hasKey(this)) { MapUpdater.lastStatus = "키를 먼저 넣어 주세요"; render(); return }
+        if (!MapUpdater.hasLocationPermission(this)) { MapUpdater.lastStatus = "위치 권한을 먼저 허용해 주세요"; render(); return }
+        MapUpdater.lastStatus = "위치 찾는 중…"; render()
+        val lm = getSystemService(LocationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 30 && lm != null) {
+            val provider = if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER
+                           else LocationManager.NETWORK_PROVIDER
+            var done = false
+            val fallback = Runnable { if (!done) { done = true; MapUpdater.update(this, null, sendToWatch = true) } }
+            handler.postDelayed(fallback, 15000)   // 15초 안에 못 찾으면 최근 위치로
+            try {
+                lm.getCurrentLocation(provider, null, mainExecutor) { loc ->
+                    if (!done) { done = true; handler.removeCallbacks(fallback); MapUpdater.update(this, loc, sendToWatch = true) }
+                }
+            } catch (_: Exception) { fallback.run() }
+        } else {
+            MapUpdater.update(this, null, sendToWatch = true)
+        }
     }
 
     override fun onResume() {
@@ -83,7 +164,7 @@ class MainActivity : Activity() {
     // 화면 전체를 현재 상태로 다시 그림
     private fun render() {
         root.removeAllViews()
-        title("길안내 도우미 (1단계 시험판)")
+        title("길안내 도우미")
 
         // 1) 알림 접근 권한
         section("1. 알림 접근 권한")
@@ -106,13 +187,61 @@ class MainActivity : Activity() {
         }
         if (NaviStore.lastWatchResult.isNotEmpty()) line("시계 전송: ${NaviStore.lastWatchResult}", ok = null)
 
-        // 3) 시험
-        section("3. 시계 시험")
+        // 3) 지도 설정
+        section("3. 지도 설정")
+        line("네이버 클라우드 Maps의 Client ID·Secret (이 폰 안에만 저장돼요)", ok = null)
+        for (v in listOf(idInput, secretInput)) { (v.parent as? LinearLayout)?.removeView(v); root.addView(v) }
+        button("키 저장") {
+            MapUpdater.saveKey(this, idInput.text.toString(), secretInput.text.toString())
+            MapUpdater.lastStatus = if (MapUpdater.hasKey(this)) "키 저장됨" else "키가 비어 있어요"
+            render()
+        }
+        // 위치 권한: 먼저 '앱 사용 중 허용' → 그다음 '항상 허용'
+        when {
+            !MapUpdater.hasLocationPermission(this) -> {
+                line("위치 권한: 꺼짐", ok = false)
+                button("위치 권한 허용") {
+                    requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+                }
+            }
+            !MapUpdater.hasBackgroundLocation(this) -> {
+                line("위치 권한: 앱 사용 중에만 — 길안내 중엔 '항상 허용'이 필요해요", ok = false)
+                button("'항상 허용'으로 바꾸기") {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        // 안드로이드 11 이상은 설정 화면에서 직접 '항상 허용'을 골라야 함
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    } else {
+                        requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 2)
+                    }
+                }
+            }
+            else -> line("위치 권한: 항상 허용", ok = true)
+        }
+        // 확대 단계: 숫자가 클수록 좁은 곳을 크게
+        val lv = MapUpdater.level(this)
+        line("지도 확대 단계: $lv  (15 넓게 ~ 18 자세히)", ok = null)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (n in 15..18) row.addView(Button(this).apply {
+            text = if (n == lv) "[$n]" else "$n"
+            setOnClickListener { MapUpdater.saveLevel(this@MainActivity, n); render() }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(row)
+        button("지도 시험 (지금 위치 → 시계)") { testMap() }
+        if (MapUpdater.lastStatus.isNotEmpty())
+            line(MapUpdater.lastStatus, ok = !MapUpdater.lastStatus.contains("실패") && !MapUpdater.lastStatus.contains("못"))
+        MapUpdater.lastPreview?.let { bmp ->
+            preview.setImageBitmap(bmp)
+            (preview.parent as? LinearLayout)?.removeView(preview)
+            root.addView(preview, LinearLayout.LayoutParams(dp(200), dp(228)))
+        }
+
+        // 4) 시험
+        section("4. 시계 시험")
         line("시계에 '길안내' 앱이 깔려 있어야 해요. 누르면 시계 앱이 열리고 4초마다 안내가 바뀌며 진동해요.", ok = null)
         button("시험 안내 보내기 (약 20초)") { runTest() }
 
-        // 4) 네이버지도 알림 기록 (최신이 위)
-        section("4. 네이버지도 알림 기록")
+        // 5) 네이버지도 알림 기록 (최신이 위)
+        section("5. 네이버지도 알림 기록")
         line("길안내를 한 번 해 본 뒤 '기록 보내기'로 Claude에게 전해 주세요.", ok = null)
         button("기록 보내기") { shareLog() }
         button("기록 지우기") { NaviStore.clearLog(this) }

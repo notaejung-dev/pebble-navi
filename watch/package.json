@@ -2,7 +2,9 @@
   "name": "pebble-navi",
   "author": "TAEJUNG NOH",
   "version": "1.0.0",
-  "keywords": ["pebble-app"],
+  "keywords": [
+    "pebble-app"
+  ],
   "private": true,
   "dependencies": {},
   "pebble": {
@@ -10,7 +12,9 @@
     "uuid": "b84ad66b-72dc-4542-8d0a-6ab2ae65c82f",
     "sdkVersion": "3",
     "enableMultiJS": false,
-    "targetPlatforms": ["emery"],
+    "targetPlatforms": [
+      "emery"
+    ],
     "watchapp": {
       "watchface": false
     },
@@ -21,13 +25,18 @@
       "MAIN": 4,
       "SUB": 5,
       "DIR": 6,
-      "VIBE": 7
+      "VIBE": 7,
+      "IMG": 8,
+      "IMGOFF": 9,
+      "IMGTOTAL": 10
     },
     "companionApp": {
       "android": {
         "url": "https://github.com/notaejung-dev/pebble-navi/releases/latest",
         "apps": [
-          { "package": "dev.notaejung.navihelper" }
+          {
+            "package": "dev.notaejung.navihelper"
+          }
         ]
       }
     },

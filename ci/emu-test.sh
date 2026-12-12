@@ -43,6 +43,14 @@ adb exec-out screencap -p > $OUT/3-naver-dest.png
 nv "길안내를 종료합니다." "구미신당초등학교 주변 도착"
 adb shell am start -n com.nhn.android.nmap/dev.notaejung.fakenmap.FakeActivity --es cmd cancel
 sleep 4
+# 6) 지도 그림 바꾸기 시험: 가짜 지도 → 64색 → 묶기 → 풀기가 똑같이 돌아오는지 (실제 네이버 지도는 키가 있어야 해서 실기에서)
+adb shell am start -n dev.notaejung.navihelper/.MainActivity --es auto maptest
+sleep 4
+adb shell input swipe 160 560 160 120 300
+sleep 1
+adb shell input swipe 160 560 160 120 300
+sleep 2
+adb exec-out screencap -p > $OUT/4-map-settings.png
 adb logcat -d -s NAVI:I > $OUT/navi.log
 adb logcat -d > $OUT/logcat-full.txt
 cat $OUT/navi.log
@@ -57,6 +65,7 @@ grep -q "GUIDE dist=6m main=오른쪽 방향 sub= dir=2 new=false" $OUT/navi.log
 grep -q "GUIDE dist=45m main=구미신당초등학교 sub=목적지까지 dir=7 new=true" $OUT/navi.log || { echo "FAIL 8: 목적지까지 남은 거리"; PASS=0; }
 grep -q "GUIDE dist= main=도착 sub=구미신당초등학교 dir=5 new=true" $OUT/navi.log || { echo "FAIL 9: 네이버 종료(도착) 알림"; PASS=0; }
 [ "$(grep -c 'GUIDE END' $OUT/navi.log)" -ge 2 ] || { echo "FAIL 10: 네이버 알림이 사라져도 안내 끝을 모름"; PASS=0; }
-if [ $PASS = 1 ]; then echo "PASS: 가짜 알림 10가지 모두 맞게 처리 (네이버 실제 모양 포함)" > $OUT/result.txt
+grep -q "MAPTEST ok .*even=true" $OUT/navi.log || { echo "FAIL 11: 지도 그림 바꾸기·묶기·풀기"; PASS=0; }
+if [ $PASS = 1 ]; then echo "PASS: 11가지 모두 통과 (네이버 실제 모양 알림 + 지도 그림 바꾸기)" > $OUT/result.txt
 else echo "FAIL: navi.log 확인" > $OUT/result.txt; fi
 cat $OUT/result.txt

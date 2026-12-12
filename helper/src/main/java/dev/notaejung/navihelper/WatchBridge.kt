@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import io.rebble.pebblekit2.client.DefaultPebbleSender
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
+import io.rebble.pebblekit2.common.model.TransmissionResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,11 +28,16 @@ object WatchBridge {
     private const val K_SUB = 5u     // 보조 줄
     private const val K_DIR = 6u     // 방향 번호 (GuideParser.DIR_)
     private const val K_VIBE = 7u    // 1이면 시계가 진동
+    private const val K_IMG = 8u     // 지도 그림 조각 (RLE 바이트)
+    private const val K_IMGOFF = 9u  // 이 조각이 전체에서 시작하는 위치 (0이면 새 그림)
+    private const val K_IMGTOTAL = 10u  // 그림 전체 바이트 수
+    private const val IMG_CHUNK = 2000  // 한 번에 보내는 그림 크기 (짝수, 시계 받는 칸보다 작게)
 
     @Volatile var watchAppOpen = false   // 시계에서 길안내 앱이 열려 있는지
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()           // 메시지가 섞이지 않게 하나씩 차례로 보냄
+    private val imgLock = Mutex()        // 그림은 한 번에 하나만 (조각 사이사이에 안내가 끼어들 수 있음)
     private var sender: DefaultPebbleSender? = null
     private var lastSentAt = 0L
     private var lastSentDist = ""
@@ -40,7 +46,7 @@ object WatchBridge {
         sender ?: DefaultPebbleSender(ctx.applicationContext).also { sender = it }
 
     // 시계로 사전(키→값) 하나 보내고 결과를 화면용으로 남김
-    private suspend fun push(ctx: Context, what: String, data: Map<UInt, PebbleDictionaryItem>) {
+    private suspend fun push(ctx: Context, what: String, data: Map<UInt, PebbleDictionaryItem>): Boolean {
         val result = try { sender(ctx).sendDataToPebble(APP_UUID, data) } catch (e: Exception) { null }
         val txt = when {
             result == null -> "Pebble 앱에 연결 안 됨"
@@ -50,6 +56,7 @@ object WatchBridge {
         Log.i(NaviStore.TAG, "watch $what -> $result")
         NaviStore.lastWatchResult = "$what → $txt"
         NaviStore.changed()
+        return result != null && result.isNotEmpty() && result.values.all { it is TransmissionResult.Success }
     }
 
     // 안내 시작: 시계 길안내 앱을 자동으로 열기 (열리면 시계가 인사(CMD 1)를 보내 현재 안내를 받아 감)
@@ -109,9 +116,34 @@ object WatchBridge {
         val g = NaviStore.lastGuide
         if (NaviStore.active && g != null) {
             sendGuide(ctx, g, vibrate = false, reopen = false, force = true)
+            MapUpdater.lastEncoded?.let { sendImage(ctx, it) }   // 마지막 지도도 다시
         } else {
             scope.launch {
                 lock.withLock { push(ctx, "기다림", mapOf(K_STATE to PebbleDictionaryItem.UInt8(0u))) }
+            }
+        }
+    }
+
+    /**
+     * 지도 그림 보내기: 2000바이트씩 조각내어 차례로. 한 조각이라도 실패하면 그 그림은 그만둠
+     * (시계는 위치(IMGOFF)가 안 맞는 조각을 버리고 다음 그림을 기다림).
+     */
+    fun sendImage(ctx: Context, enc: ByteArray) {
+        scope.launch {
+            imgLock.withLock {
+                var off = 0
+                while (off < enc.size) {
+                    val end = minOf(off + IMG_CHUNK, enc.size)
+                    val ok = lock.withLock {
+                        push(ctx, "지도 ${end * 100 / enc.size}%", mapOf(
+                            K_IMGOFF to PebbleDictionaryItem.UInt32(off.toUInt()),
+                            K_IMGTOTAL to PebbleDictionaryItem.UInt32(enc.size.toUInt()),
+                            K_IMG to PebbleDictionaryItem.Bytes(enc.copyOfRange(off, end)),
+                        ))
+                    }
+                    if (!ok) break
+                    off = end
+                }
             }
         }
     }

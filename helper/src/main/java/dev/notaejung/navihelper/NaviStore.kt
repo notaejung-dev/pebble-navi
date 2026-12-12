@@ -51,6 +51,7 @@ object NaviStore {
         Log.i(TAG, "GUIDE dist=${g.dist} main=${g.main} sub=${g.sub} dir=${g.dir} new=$newTurn")
         if (!wasActive) WatchBridge.startWatchApp(ctx)       // 안내 시작: 시계 앱 자동으로 열기
         WatchBridge.sendGuide(ctx, g, vibrate = newTurn, reopen = newTurn)
+        if (key != "test") MapUpdater.onGuide(ctx, newTurn)   // 조건이 맞으면 지도도 갱신 (시험 안내 제외)
         changed()
     }
 

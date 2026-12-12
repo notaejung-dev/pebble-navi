@@ -112,18 +112,21 @@ jobs:
           shot 01-real-start
           sleep 12
           shot 02-real-after-wait
-          # 2) DEMO 앱: 가운데 버튼으로 예시 화면 넘기기 (좌·우·직진·유턴·횡단보도·도착·기다림)
+          # 2) DEMO 앱: 가짜 지도 위 안내 막대, 위 버튼으로 큰 화살표 화면, 가운데 버튼으로 예시 넘기기
           (pebble install --emulator emery --logs demo.pbw > shots/emulator-demo.log 2>&1 &)
           sleep 15
-          shot 03-demo-left
-          btn select; shot 04-demo-right-km
-          btn select; shot 05-demo-straight
-          btn select; shot 06-demo-uturn
-          btn select; shot 07-demo-cross
-          btn select; shot 08-demo-goal
-          btn select; shot 09-demo-wait
+          shot 03-map-left
+          btn up; shot 04-arrow-left
+          btn down
+          btn select; shot 05-map-right-km
+          btn select; btn select; btn select; shot 06-map-cross
+          btn select; shot 07-map-dest
+          btn up; shot 08-arrow-dest
+          btn down
+          btn select; shot 09-map-goal
+          btn select; shot 10-map-wait
           # 3) 앱 목록 아이콘
-          btn back 3; shot 10-launcher
+          btn back 3; shot 11-launcher
       - name: 화면을 ci-watch 브랜치에 올리기
         if: always()
         run: |
