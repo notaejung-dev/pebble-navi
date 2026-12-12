@@ -24,11 +24,21 @@ jobs:
         with:
           gradle-version: "9.9.2"
 
-      # 저장소에 글자로 넣어 둔 서명 열쇠를 파일로 풂 (매번 같은 열쇠로 서명 → 덮어 설치 가능)
+      # GitHub Secrets에 넣어 둔 서명 열쇠를 파일로 풂 (매번 같은 열쇠로 서명 → 덮어 설치 가능)
+      # Secrets가 없으면 열쇠 파일을 만들지 않음 → 안드로이드 기본 시험용 열쇠로 빌드
       - name: Signing key
-        run: base64 -d ci/signing.keystore.b64 > helper/signing.keystore
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_B64" ]; then
+            echo "$SIGNING_KEYSTORE_B64" | base64 -d > helper/signing.keystore
+          else
+            echo "::warning::SIGNING_KEYSTORE_B64 secret is not set. Building with the default debug key."
+          fi
 
       - name: Build APKs
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: gradle --no-daemon :helper:assembleDebug :fakenmap:assembleDebug 2>&1 | tee build-log.txt
 
       # 가상 폰을 빠르게 돌리기 위한 설정

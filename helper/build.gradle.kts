@@ -16,18 +16,25 @@ android {
     }
 
     // 서명: 빌드할 때마다 같은 열쇠로 서명해야 새 버전을 지우지 않고 덮어 설치할 수 있음
-    // (빌드 컴퓨터가 ci/signing.keystore.b64 를 풀어 helper/signing.keystore 로 만들어 둠)
+    // 열쇠와 비밀번호는 저장소에 두지 않고 GitHub Secrets에서 받음
+    //  - 빌드 컴퓨터가 Secrets의 SIGNING_KEYSTORE_B64 를 풀어 helper/signing.keystore 로 만들어 둠
+    //  - 비밀번호는 환경 변수 SIGNING_PASSWORD 로 받음
+    // 열쇠 파일이 없으면(Secrets 미등록, 다른 사람이 직접 빌드) 안드로이드 기본 시험용 열쇠로 서명
+    val fixedKeystore = file("signing.keystore")
     signingConfigs {
-        create("fixed") {
-            storeFile = file("signing.keystore")
-            storePassword = "navihelper"
-            keyAlias = "navihelper"
-            keyPassword = "navihelper"
+        if (fixedKeystore.exists()) {
+            create("fixed") {
+                storeFile = fixedKeystore
+                storePassword = System.getenv("SIGNING_PASSWORD")
+                keyAlias = "navihelper"
+                keyPassword = System.getenv("SIGNING_PASSWORD")
+            }
         }
     }
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("fixed")
+            // 고정 열쇠가 있을 때만 그 열쇠로 서명
+            signingConfigs.findByName("fixed")?.let { signingConfig = it }
         }
     }
     compileOptions {
