@@ -80,6 +80,44 @@ function errText(code, data, keyLen) {
   return 'Soniox 오류 ' + code + (m ? ': ' + String(m).substring(0, 50) : '');
 }
 
+// 응답의 validation_errors 에 모델 칸 오류가 있는지
+function badModel(data) {
+  var v = (data && data.validation_errors) || [];
+  for (var i = 0; i < v.length; i++) if (/model/i.test(String(v[i].location || ''))) return true;
+  return false;
+}
+
+// Soniox가 쓸 수 있다고 알려 주는 모델 중 파일용(async) 모델 하나 고르기 (가장 뒤 버전)
+function pickAsyncModel(key, done) {
+  call('GET', '/v1/models', key, null, false, function (code, data) {
+    var ids = ((data && data.models) || []).map(function (m) { return m.id; })
+      .filter(function (id) { return /^stt-async/.test(id); }).sort();
+    done(code >= 200 && code < 300 && ids.length ? ids[ids.length - 1] : null);
+  });
+}
+
+// 글자 변환 요청: 처음엔 언어 힌트(한국어·영어) 포함 → 400이면 힌트 없이 → 그래도 모델 오류면 다른 모델로
+function createTranscription(key, fileId, done) {
+  function post(model, hints, cb) {
+    var body = { model: model, file_id: fileId };
+    if (hints) body.language_hints = ['ko', 'en'];
+    call('POST', '/v1/transcriptions', key, JSON.stringify(body), true, cb);
+  }
+  post(MODEL, true, function (c1, r1) {
+    if (c1 !== 400) { done(c1, r1); return; }
+    console.log('Soniox 변환 요청 400 → 언어 힌트 없이 다시');
+    post(MODEL, false, function (c2, r2) {
+      if (c2 !== 400 || !(badModel(r1) || badModel(r2))) { done(c2, r2); return; }
+      pickAsyncModel(key, function (m) {
+        if (!m || m === MODEL) { done(c2, r2); return; }
+        console.log('Soniox 모델 바꿔서 다시: ' + m);
+        MODEL = m;   // 이번 앱 실행 동안은 이 모델 사용
+        post(m, true, done);
+      });
+    });
+  });
+}
+
 /**
  * 소리를 글자로 바꾸기.
  * - key: Soniox API 키
@@ -108,8 +146,8 @@ function transcribe(key, chunks, sampleRate, done) {
     fileId = f.id;
 
     // 2. 글자 변환 요청 (한국어·영어)
-    var req = JSON.stringify({ model: MODEL, file_id: fileId, language_hints: ['ko', 'en'] });
-    call('POST', '/v1/transcriptions', key, req, true, function (code2, tr) {
+    // 400이면 스스로 다시 시도: ① 언어 힌트 빼고 ② 모델이 틀렸다면 쓸 수 있는 파일용 모델로
+    createTranscription(key, fileId, function (code2, tr) {
       if (code2 < 200 || code2 >= 300 || !tr || !tr.id) { finish('[변환 요청] ' + errText(code2, tr, key.length)); return; }
       trId = tr.id;
       var until = Date.now() + WAIT_MAX_MS;
