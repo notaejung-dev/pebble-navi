@@ -1,7 +1,7 @@
 // Pebble Time 2용 "길안내" 워치앱
 // - 폰 도우미(길안내 도우미 앱)가 네이버지도 길안내 알림을 읽어 보내 주는 안내를 크게 보여 줌
 // - 화면: 위 막대(상태) / 방향 그림 / 거리 / 안내 글 / 보조 줄
-// - 새 회전 안내가 오면 진동 (도착은 긴 진동), 길안내 중에는 화면 불을 계속 켜 둠 (나가면 원래대로)
+// - 새 회전 안내가 오면 진동 (도착은 긴 진동), 앱이 열려 있는 동안 화면 불을 계속 켜 둠 (나가면 원래대로)
 // - 지도 화면: 폰이 보내 주는 네이버 지도 그림(200×228) 위에 안내 막대 + 내 위치 점
 // - 길안내가 아닐 때는 지도 둘러보기 (GMap과 같은 사용법): 내 위치·장소 검색(음성)·고른 장소 핀·길찾기
 // - 위 버튼: 확대, 아래 버튼: 축소, 가운데 버튼: 메뉴, 뒤로 버튼: 앱 종료
@@ -524,20 +524,16 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
       // 새 회전: 두 번 진동, 도착: 길게 한 번
       if (s_dir == DIR_GOAL) vibes_long_pulse();
       else vibes_double_pulse();
-      light_enable_interaction();   // 잠깐 화면 불 켜기
     }
     set_top("안내 중");
-    light_enable(true);    // 길안내 중에는 화면 불을 계속 켜 둠
   } else if (s_state == STATE_END) {
     set_top("끝");
-    light_enable(false);   // 안내 끝: 불을 원래대로(자동으로 꺼짐)
   } else {
     // 둘러보기: 위쪽 막대 글 (장소 이름·확대 단계)
     copy_text(iter, MESSAGE_KEY_DIST, s_dist, sizeof(s_dist));
     copy_text(iter, MESSAGE_KEY_MAIN, s_main, sizeof(s_main));
     copy_text(iter, MESSAGE_KEY_SUB, s_sub, sizeof(s_sub));
     set_top("준비됨");
-    light_enable(false);
   }
   layer_mark_dirty(s_canvas);
 }
@@ -910,6 +906,7 @@ static void init(void) {
   s_win = window_create();
   window_set_window_handlers(s_win, (WindowHandlers){ .load = win_load, .unload = win_unload });
   window_stack_push(s_win, true);
+  light_enable(true);   // 앱이 열려 있는 동안 화면 불을 계속 켬 (왼쪽 버튼으로 나가면 deinit에서 원래대로)
 
 #ifdef DEMO
   demo_fake_map();
