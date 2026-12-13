@@ -1,0 +1,103 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :helper:preBuild UP-TO-DATE
+> Task :helper:preDebugBuild UP-TO-DATE
+> Task :helper:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :helper:generateDebugResources
+> Task :helper:packageDebugResources
+> Task :helper:processDebugNavigationResources
+> Task :helper:generateDebugAssets UP-TO-DATE
+> Task :helper:javaPreCompileDebug
+> Task :helper:mergeDebugAssets
+> Task :helper:compressDebugAssets
+> Task :helper:parseDebugLocalResources
+> Task :helper:generateDebugGlobalSynthetics
+> Task :helper:generateDebugRFile
+> Task :helper:checkDebugDuplicateClasses
+> Task :helper:desugarDebugFileDependencies
+> Task :helper:mergeLibDexDebug
+> Task :helper:checkDebugAarMetadata
+> Task :helper:mapDebugSourceSetPaths
+> Task :helper:compileDebugNavigationResources
+> Task :helper:createDebugCompatibleScreenManifests
+> Task :helper:extractDeepLinksDebug
+> Task :helper:processDebugMainManifest
+> Task :helper:processDebugManifest
+> Task :helper:processDebugManifestForPackage
+> Task :helper:mergeDebugJniLibFolders
+> Task :helper:mergeDebugResources
+> Task :helper:mergeDebugNativeLibs
+
+> Task :helper:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libdatastore_shared_counter.so. Run with --info option to learn more.
+
+> Task :helper:validateSigningDebug
+> Task :helper:writeDebugAppMetadata
+> Task :helper:writeDebugSigningConfigVersions
+> Task :fakenmap:preBuild UP-TO-DATE
+> Task :fakenmap:preDebugBuild UP-TO-DATE
+> Task :fakenmap:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :fakenmap:generateDebugResources
+> Task :fakenmap:packageDebugResources
+> Task :fakenmap:processDebugNavigationResources
+> Task :fakenmap:parseDebugLocalResources
+> Task :fakenmap:generateDebugRFile
+> Task :helper:processDebugResources
+> Task :fakenmap:javaPreCompileDebug
+> Task :fakenmap:generateDebugAssets UP-TO-DATE
+> Task :fakenmap:mergeDebugAssets
+> Task :fakenmap:compressDebugAssets
+> Task :fakenmap:generateDebugGlobalSynthetics
+> Task :fakenmap:checkDebugDuplicateClasses
+> Task :fakenmap:desugarDebugFileDependencies
+> Task :helper:mergeExtDexDebug
+> Task :fakenmap:mergeLibDexDebug
+> Task :fakenmap:checkDebugAarMetadata
+> Task :fakenmap:mapDebugSourceSetPaths
+> Task :fakenmap:compileDebugNavigationResources
+> Task :fakenmap:mergeDebugResources
+> Task :fakenmap:createDebugCompatibleScreenManifests
+> Task :fakenmap:extractDeepLinksDebug
+> Task :fakenmap:processDebugMainManifest
+> Task :fakenmap:processDebugManifest
+> Task :fakenmap:processDebugManifestForPackage
+> Task :fakenmap:processDebugResources
+> Task :fakenmap:mergeExtDexDebug
+> Task :fakenmap:mergeDebugJniLibFolders
+> Task :fakenmap:mergeDebugNativeLibs NO-SOURCE
+> Task :fakenmap:stripDebugDebugSymbols NO-SOURCE
+> Task :fakenmap:validateSigningDebug
+> Task :fakenmap:writeDebugAppMetadata
+> Task :fakenmap:writeDebugSigningConfigVersions
+> Task :fakenmap:compileDebugKotlin
+> Task :fakenmap:compileDebugJavaWithJavac NO-SOURCE
+> Task :fakenmap:compressDebugJavaRes
+> Task :fakenmap:mergeDebugJavaResource
+> Task :fakenmap:dexBuilderDebug
+> Task :fakenmap:mergeProjectDexDebug
+> Task :fakenmap:packageDebug
+> Task :fakenmap:createDebugApkListingFileRedirect
+> Task :fakenmap:assembleDebug
+
+> Task :helper:compileDebugKotlin
+w: file:///home/runner/work/pebble-navi/pebble-navi/helper/src/main/java/dev/notaejung/navihelper/NaviListener.kt:52:41 'field contentView: RemoteViews!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/pebble-navi/pebble-navi/helper/src/main/java/dev/notaejung/navihelper/NaviListener.kt:52:66 'field bigContentView: RemoteViews!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/pebble-navi/pebble-navi/helper/src/main/java/dev/notaejung/navihelper/NaviListener.kt:84:28 'field contentView: RemoteViews!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/pebble-navi/pebble-navi/helper/src/main/java/dev/notaejung/navihelper/NaviListener.kt:85:29 'field bigContentView: RemoteViews!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/pebble-navi/pebble-navi/helper/src/main/java/dev/notaejung/navihelper/NaviListener.kt:86:30 'field headsUpContentView: RemoteViews!' is deprecated. Deprecated in Java.
+
+> Task :helper:compileDebugJavaWithJavac NO-SOURCE
+> Task :helper:compressDebugJavaRes
+> Task :helper:mergeDebugJavaResource
+> Task :helper:dexBuilderDebug
+> Task :helper:mergeProjectDexDebug
+> Task :helper:packageDebug
+> Task :helper:createDebugApkListingFileRedirect
+> Task :helper:assembleDebug
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797170601482.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/pebble-navi/pebble-navi/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 34s
+70 actionable tasks: 70 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.2/userguide/configuration_cache_enabling.html

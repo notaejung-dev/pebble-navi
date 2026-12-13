@@ -1,0 +1,35 @@
+--------- beginning of main
+12-13 14:05:30.082  2269  2269 I NAVI    : LOG id=1 고정=예 분류=null 채널=nav 직접그림=false/false |   제목: 200m 앞 좌회전   본문: 구미역 방면
+12-13 14:05:30.090  2269  2269 I NAVI    : GUIDE dist=200m main=좌회전 sub=구미역 방면 dir=1 new=true
+12-13 14:05:30.118  2269  2868 I NAVI    : start watch app -> null
+12-13 14:05:31.657  2269  2869 I NAVI    : watch 안내 -> null
+12-13 14:05:33.731  2269  2269 I NAVI    : LOG id=1 고정=예 분류=null 채널=nav 직접그림=false/false |   제목: 150m 앞 좌회전   본문: 구미역 방면
+12-13 14:05:33.739  2269  2269 I NAVI    : GUIDE dist=150m main=좌회전 sub=구미역 방면 dir=1 new=false
+12-13 14:05:33.746  2269  2869 I NAVI    : watch 안내 -> null
+12-13 14:05:37.847  2269  2269 I NAVI    : LOG id=1 고정=예 분류=null 채널=nav 직접그림=true/false |   화면: 120m   화면: 우회전   화면-설명: 우회전 화살표
+12-13 14:05:37.848  2269  2269 I NAVI    : GUIDE dist=120m main=우회전 sub=우회전 화살표 dir=2 new=true
+12-13 14:05:39.353  2269  2869 I NAVI    : watch 안내 -> null
+12-13 14:05:45.417  2269  2269 I NAVI    : LOG 알림 사라짐 id=1 | (key=0|com.nhn.android.nmap|1|null|10146)
+12-13 14:05:45.418  2269  2269 I NAVI    : GUIDE END
+12-13 14:05:45.422  2269  2869 I NAVI    : watch 안내 끝 -> null
+12-13 14:05:52.958  2269  2269 I NAVI    : LOG id=501 고정=예 분류=service 채널=350_WALK_NAVIGATION 직접그림=false/false |   제목: 길안내를 시작합니다.   본문: 구미신당초등학교까지 이동
+12-13 14:05:52.960  2269  2269 I NAVI    : GUIDE dist= main=길안내 시작 sub=구미신당초등학교까지 이동 dir=0 new=true
+12-13 14:05:52.984  2269  2869 I NAVI    : start watch app -> null
+12-13 14:05:56.257  2269  2269 I NAVI    : LOG id=501 고정=예 분류=service 채널=350_WALK_NAVIGATION 직접그림=false/false |   제목: 오른쪽 방향   본문: 8m 남음
+12-13 14:05:56.258  2269  2269 I NAVI    : GUIDE dist=8m main=오른쪽 방향 sub= dir=2 new=true
+12-13 14:05:57.765  2269  2870 I NAVI    : watch 안내 -> null
+12-13 14:05:59.184  2269  2269 I NAVI    : LOG id=501 고정=예 분류=service 채널=350_WALK_NAVIGATION 직접그림=false/false |   제목: 오른쪽 방향   본문: 6m 남음
+12-13 14:05:59.185  2269  2269 I NAVI    : GUIDE dist=6m main=오른쪽 방향 sub= dir=2 new=false
+12-13 14:05:59.189  2269  2869 I NAVI    : watch 안내 -> null
+12-13 14:06:02.125  2269  2269 I NAVI    : LOG id=501 고정=예 분류=service 채널=350_WALK_NAVIGATION 직접그림=false/false |   제목: 구미신당초등학교   본문: 45m 남음
+12-13 14:06:02.126  2269  2269 I NAVI    : GUIDE dist=45m main=구미신당초등학교 sub=목적지까지 dir=7 new=true
+12-13 14:06:03.648  2269  2869 I NAVI    : watch 안내 -> null
+12-13 14:06:04.489  2269  2869 I NAVI    : watch 안내 -> null
+12-13 14:06:08.578  2269  2269 I NAVI    : LOG id=501 고정=예 분류=service 채널=350_WALK_NAVIGATION 직접그림=false/false |   제목: 길안내를 종료합니다.   본문: 구미신당초등학교 주변 도착
+12-13 14:06:08.579  2269  2269 I NAVI    : GUIDE dist= main=도착 sub=구미신당초등학교 dir=5 new=true
+12-13 14:06:10.085  2269  2869 I NAVI    : watch 안내 -> null
+12-13 14:06:11.768  2269  2269 I NAVI    : LOG 알림 사라짐 id=501 | (key=0|com.nhn.android.nmap|501|null|10146)
+12-13 14:06:11.768  2269  2269 I NAVI    : GUIDE END
+12-13 14:06:11.769  2269  2869 I NAVI    : watch 안내 끝 -> null
+12-13 14:06:15.651  2269  2269 I NAVI    : MAPTEST ok raw=45600 enc=1922 even=true
+12-13 14:06:23.516  2269  2269 I NAVI    : SEARCHTEST ok n=2 a=Place(name=금오산케이블카, addr=구미시 금오산로 419, lat=36.1087654, lng=128.3131234, distM=-1.0) b=Place(name=구미역 & 광장, addr=구미시 원평동 1, lat=36.1283, lng=128.3307, distM=-1.0) uri=nmap://route/walk?dlat=36.1087654&dlng=128.3131234&dname=%EA%B8%88%EC%98%A4%EC%82%B0%EC%BC%80%EC%9D%B4%EB%B8%94%EC%B9%B4&appname=dev.notaejung.navihelper
