@@ -28,12 +28,27 @@ function makeWav(chunks, sampleRate) {
   return buf;
 }
 
+// ----- 파일 올리기용 multipart 본문: 'file' 칸 하나에 WAV 바이트 -----
+function multipart(wav) {
+  var boundary = '----pebblenavi' + Date.now();
+  var head = '--' + boundary + '\r\n' +
+    'Content-Disposition: form-data; name="file"; filename="watch.wav"\r\n' +
+    'Content-Type: audio/wav\r\n\r\n';
+  var tail = '\r\n--' + boundary + '--\r\n';
+  var body = new Uint8Array(head.length + wav.length + tail.length);
+  var i;
+  for (i = 0; i < head.length; i++) body[i] = head.charCodeAt(i);   // 머리글은 영문만이라 1글자=1바이트
+  body.set(wav, head.length);
+  for (i = 0; i < tail.length; i++) body[head.length + wav.length + i] = tail.charCodeAt(i);
+  return { body: body.buffer, type: 'multipart/form-data; boundary=' + boundary };
+}
+
 // ----- 인터넷 요청 하나 (JSON 답을 풀어서 돌려줌) -----
 function call(method, path, key, body, isJson, done) {
   var xhr = new XMLHttpRequest();
   xhr.open(method, BASE + path, true);
   xhr.setRequestHeader('Authorization', 'Bearer ' + key);
-  if (isJson) xhr.setRequestHeader('Content-Type', 'application/json');
+  if (isJson) xhr.setRequestHeader('Content-Type', isJson === true ? 'application/json' : isJson);
   xhr.timeout = 20000;
   xhr.onload = function () {
     var data = null;
@@ -59,8 +74,10 @@ function errText(code, data, keyLen) {
   if (code === 403 && !data) return 'Pebble 앱이 막음: 길안내 앱 인터넷 권한 허용 필요';
   if (code === 401 || code === 403) return 'Soniox 키 오류 (' + code + ')';
   if (code === 402 || code === 429) return 'Soniox 사용 한도 초과';
-  var m = data && (data.message || data.error_message);
-  return 'Soniox 오류 ' + code + (m ? ': ' + String(m).substring(0, 40) : '');
+  var m = data && (data.error_message || data.message);
+  var v = data && data.validation_errors && data.validation_errors[0];
+  if (v) m = (v.location || '') + ' ' + (v.message || '');   // 어느 칸이 왜 틀렸는지
+  return 'Soniox 오류 ' + code + (m ? ': ' + String(m).substring(0, 50) : '');
 }
 
 /**
@@ -84,24 +101,23 @@ function transcribe(key, chunks, sampleRate, done) {
     done(err, text);
   }
 
-  // 1. 파일 올리기
-  var form = new FormData();
-  form.append('file', new Blob([wav], { type: 'audio/wav' }), 'watch.wav');
-  call('POST', '/v1/files', key, form, false, function (code, f) {
-    if (code < 200 || code >= 300 || !f || !f.id) { finish(errText(code, f, key.length)); return; }
+  // 1. 파일 올리기 (multipart 본문을 직접 바이트로 만듦 — Pebble 앱 안에서 FormData가 파일을 못 싣는 경우 대비)
+  var mp = multipart(wav);
+  call('POST', '/v1/files', key, mp.body, mp.type, function (code, f) {
+    if (code < 200 || code >= 300 || !f || !f.id) { finish('[올리기] ' + errText(code, f, key.length)); return; }
     fileId = f.id;
 
     // 2. 글자 변환 요청 (한국어·영어)
     var req = JSON.stringify({ model: MODEL, file_id: fileId, language_hints: ['ko', 'en'] });
     call('POST', '/v1/transcriptions', key, req, true, function (code2, tr) {
-      if (code2 < 200 || code2 >= 300 || !tr || !tr.id) { finish(errText(code2, tr, key.length)); return; }
+      if (code2 < 200 || code2 >= 300 || !tr || !tr.id) { finish('[변환 요청] ' + errText(code2, tr, key.length)); return; }
       trId = tr.id;
       var until = Date.now() + WAIT_MAX_MS;
 
       // 3. 끝날 때까지 확인
       function poll() {
         call('GET', '/v1/transcriptions/' + trId, key, null, false, function (code3, st) {
-          if (code3 < 200 || code3 >= 300 || !st) { finish(errText(code3, st, key.length)); return; }
+          if (code3 < 200 || code3 >= 300 || !st) { finish('[확인] ' + errText(code3, st, key.length)); return; }
           if (st.status === 'error') { finish('음성 인식 실패'); return; }
           if (st.status !== 'completed') {
             if (Date.now() > until) { finish('음성 인식이 너무 오래 걸려요'); return; }
@@ -110,7 +126,7 @@ function transcribe(key, chunks, sampleRate, done) {
           }
           // 4. 결과 글 받기
           call('GET', '/v1/transcriptions/' + trId + '/transcript', key, null, false, function (code4, out) {
-            if (code4 < 200 || code4 >= 300 || !out) { finish(errText(code4, out, key.length)); return; }
+            if (code4 < 200 || code4 >= 300 || !out) { finish('[결과] ' + errText(code4, out, key.length)); return; }
             var text = out.text || '';
             if (!text && out.tokens) text = out.tokens.map(function (t) { return t.text; }).join('');
             text = text.replace(/\s+/g, ' ').trim();
