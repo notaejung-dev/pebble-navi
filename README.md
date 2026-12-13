@@ -47,3 +47,7 @@ CMD=1 STATE=2 DIST=3 MAIN=4 SUB=5 DIR=6 VIBE=7
 
 ## 내려받기
 GitHub Actions가 빌드해서 [Releases latest](https://github.com/notaejung-dev/pebble-navi/releases/latest)에 `NaviHelper.apk`, `Navi.pbw`를 올립니다.
+
+## GMap (gmap/)
+Google Maps watchapp for Pebble Time 2 (emery): map, zoom, place search, routes, voice search via Soniox.
+API keys are not in the app: enter the Google API key (Maps Static, Places (New), Routes) and the Soniox key in the Pebble app → GMap settings. `GMap.pbw` is built by CI and published in the latest release.

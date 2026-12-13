@@ -1,0 +1,59 @@
+{
+  "name": "pebble-gmap",
+  "author": "TAEJUNG NOH",
+  "version": "1.1.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "GMap",
+    "uuid": "67c5d504-cfbe-4ef3-9ea2-ebc63bef109a",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery"
+    ],
+    "capabilities": [
+      "location",
+      "configurable"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": [
+      "CMD",
+      "TOTAL",
+      "OFFSET",
+      "DATA",
+      "PALETTE",
+      "TEXT",
+      "QUERY",
+      "INDEX",
+      "COUNT",
+      "NAME",
+      "ADDR",
+      "FLAGS"
+    ],
+    "resources": {
+      "media": []
+    },
+    "manifestVersion": 2,
+    "usesPermissions": [
+      "WatchMicrophone",
+      "Location",
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "maps.googleapis.com",
+            "places.googleapis.com",
+            "routes.googleapis.com",
+            "api.soniox.com"
+          ]
+        }
+      }
+    ]
+  }
+}

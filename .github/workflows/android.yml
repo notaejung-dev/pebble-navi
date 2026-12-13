@@ -109,6 +109,16 @@ jobs:
         with:
           name: pbw
           path: Navi.pbw
+      # GMap(구글맵 시계 앱)도 같은 SDK로 빌드 — 키는 들어가지 않음(Pebble 앱의 GMap 설정에서 넣음)
+      - name: GMap 빌드
+        working-directory: gmap
+        run: |
+          pebble build 2>&1 | tee ../shots/build-gmap.log
+          cp build/*.pbw ../GMap.pbw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gmap
+          path: GMap.pbw
       - name: 에뮬레이터 화면 찍기
         continue-on-error: true
         run: |
@@ -169,6 +179,7 @@ jobs:
         run: |
           cp art/apk/helper-debug.apk NaviHelper.apk
           cp art/pbw/Navi.pbw Navi.pbw
+          cp art/gmap/GMap.pbw GMap.pbw
           gh release delete latest -y --cleanup-tag -R ${{ github.repository }} || true
-          gh release create latest NaviHelper.apk Navi.pbw -R ${{ github.repository }} \
+          gh release create latest NaviHelper.apk Navi.pbw GMap.pbw -R ${{ github.repository }} \
             --title "길안내 도우미 + 시계 길안내 앱 (최신)" --notes "commit ${GITHUB_SHA}"
