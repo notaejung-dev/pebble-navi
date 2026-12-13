@@ -288,7 +288,13 @@ class MainActivity : Activity() {
             Browse.lastSearchStatus = if (SonioxKey.get(this).isNotBlank()) "Soniox 키 저장됨 — 시계 길안내 앱이 열려 있으면 바로, 아니면 다음에 열 때 전달" else "Soniox 키 비움 (Pebble 받아쓰기)"
             render()
         }
-        line(if (SonioxKey.get(this).isNotBlank()) "Soniox 키: 있음" else "Soniox 키: 없음", ok = SonioxKey.get(this).isNotBlank())
+        val sk = SonioxKey.get(this)   // 잘못 붙여 넣었는지 볼 수 있게 끝 4자리와 길이만 보여 줌
+        line(if (sk.isNotBlank()) "Soniox 키: 있음 (…${sk.takeLast(4)}, ${sk.length}자)" else "Soniox 키: 없음", ok = sk.isNotBlank())
+        if (sk.isNotBlank()) button("Soniox 키 시험 (도우미가 직접 확인)") {
+            SonioxKey.lastTest = "시험 중…"; render()
+            SonioxKey.test(this) { runOnUiThread { render() } }
+        }
+        if (SonioxKey.lastTest.isNotEmpty()) line(SonioxKey.lastTest, ok = SonioxKey.lastTest.contains("성공"))
         // 시계에서 누른 길찾기로 폰에 네이버지도를 띄우려면 '다른 앱 위에 표시'가 필요
         if (Settings.canDrawOverlays(this)) {
             line("다른 앱 위에 표시: 허용됨 — 시계에서 길찾기를 누르면 네이버지도가 바로 열려요", ok = true)

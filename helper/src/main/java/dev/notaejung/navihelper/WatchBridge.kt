@@ -133,7 +133,7 @@ object WatchBridge {
     // Soniox 키를 시계로 (시계가 저장해 두고, 장소 검색 때 시계 앱의 폰 쪽 프로그램에 넘김)
     fun sendSonioxKey(ctx: Context) {
         val key = SonioxKey.get(ctx)
-        scope.launch { lock.withLock { push(ctx, "Soniox 키", mapOf(K_SKEY to PebbleDictionaryItem.Text(key.take(96)))) } }
+        scope.launch { lock.withLock { push(ctx, "Soniox 키", mapOf(K_SKEY to PebbleDictionaryItem.Text(key.take(200)))) } }
     }
 
     // 시계 앱이 막 열렸을 때: 지금 상태를 바로 보냄 (진동 없이)

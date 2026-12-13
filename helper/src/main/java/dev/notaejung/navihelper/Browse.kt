@@ -342,7 +342,30 @@ object Browse {
 object SonioxKey {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("soniox", Context.MODE_PRIVATE)
     fun get(ctx: Context) = prefs(ctx).getString("key", "").orEmpty()
-    fun save(ctx: Context, key: String) = prefs(ctx).edit().putString("key", key.trim()).apply()
+    // 붙여 넣을 때 섞이기 쉬운 공백·줄바꿈·보이지 않는 글자를 빼고 저장 (키는 영문·숫자·기호만)
+    fun save(ctx: Context, key: String) =
+        prefs(ctx).edit().putString("key", key.filter { it.code in 33..126 }).apply()
+
+    var lastTest = ""   // 마지막 '키 시험' 결과 (화면 표시용)
+
+    /** 도우미 앱이 Soniox에 직접 키를 시험 (파일 목록 1개 요청). 다른 스레드에서 돌리고 결과를 done으로 */
+    fun test(ctx: Context, done: (String) -> Unit) {
+        val key = get(ctx)
+        Thread {
+            val msg = try {
+                val c = java.net.URL("https://api.soniox.com/v1/files?limit=1").openConnection() as java.net.HttpURLConnection
+                c.setRequestProperty("Authorization", "Bearer $key")
+                c.connectTimeout = 10000; c.readTimeout = 10000
+                val code = c.responseCode
+                val body = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+                val why = Regex("\"(?:error_message|message)\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1).orEmpty()
+                if (code in 200..299) "키 시험 성공 (Soniox $code) — 키는 정상"
+                else "키 시험 실패: Soniox $code ${why.take(80)}"
+            } catch (e: Exception) { "키 시험 실패: 인터넷 연결 안 됨 (${e.javaClass.simpleName})" }
+            lastTest = msg
+            done(msg)
+        }.start()
+    }
 }
 
 object SearchKeys {

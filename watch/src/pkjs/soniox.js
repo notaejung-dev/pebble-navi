@@ -47,8 +47,14 @@ function call(method, path, key, body, isJson, done) {
 }
 
 // 알기 쉬운 오류 글 (시계에 짧게 보여 줌)
-function errText(code, data) {
+// keyLen: 시계가 넘긴 키 길이 (잘렸거나 다른 글자가 섞였는지 보려고)
+function errText(code, data, keyLen) {
   if (code === 0) return '인터넷 연결 안 됨';
+  if (code === 401) {
+    var why = String((data && (data.error_message || data.message)) || '');
+    if (/missing/i.test(why)) return 'Soniox에 키가 안 전달됨 (401, 키 ' + keyLen + '자)';
+    return 'Soniox가 키를 거부 (401, 키 ' + keyLen + '자)';
+  }
   // Pebble 앱이 접속을 막으면 내용 없는 403이 옴 (Soniox가 보내는 오류는 JSON 내용이 있음)
   if (code === 403 && !data) return 'Pebble 앱이 막음: 길안내 앱 인터넷 권한 허용 필요';
   if (code === 401 || code === 403) return 'Soniox 키 오류 (' + code + ')';
@@ -82,20 +88,20 @@ function transcribe(key, chunks, sampleRate, done) {
   var form = new FormData();
   form.append('file', new Blob([wav], { type: 'audio/wav' }), 'watch.wav');
   call('POST', '/v1/files', key, form, false, function (code, f) {
-    if (code < 200 || code >= 300 || !f || !f.id) { finish(errText(code, f)); return; }
+    if (code < 200 || code >= 300 || !f || !f.id) { finish(errText(code, f, key.length)); return; }
     fileId = f.id;
 
     // 2. 글자 변환 요청 (한국어·영어)
     var req = JSON.stringify({ model: MODEL, file_id: fileId, language_hints: ['ko', 'en'] });
     call('POST', '/v1/transcriptions', key, req, true, function (code2, tr) {
-      if (code2 < 200 || code2 >= 300 || !tr || !tr.id) { finish(errText(code2, tr)); return; }
+      if (code2 < 200 || code2 >= 300 || !tr || !tr.id) { finish(errText(code2, tr, key.length)); return; }
       trId = tr.id;
       var until = Date.now() + WAIT_MAX_MS;
 
       // 3. 끝날 때까지 확인
       function poll() {
         call('GET', '/v1/transcriptions/' + trId, key, null, false, function (code3, st) {
-          if (code3 < 200 || code3 >= 300 || !st) { finish(errText(code3, st)); return; }
+          if (code3 < 200 || code3 >= 300 || !st) { finish(errText(code3, st, key.length)); return; }
           if (st.status === 'error') { finish('음성 인식 실패'); return; }
           if (st.status !== 'completed') {
             if (Date.now() > until) { finish('음성 인식이 너무 오래 걸려요'); return; }
@@ -104,7 +110,7 @@ function transcribe(key, chunks, sampleRate, done) {
           }
           // 4. 결과 글 받기
           call('GET', '/v1/transcriptions/' + trId + '/transcript', key, null, false, function (code4, out) {
-            if (code4 < 200 || code4 >= 300 || !out) { finish(errText(code4, out)); return; }
+            if (code4 < 200 || code4 >= 300 || !out) { finish(errText(code4, out, key.length)); return; }
             var text = out.text || '';
             if (!text && out.tokens) text = out.tokens.map(function (t) { return t.text; }).join('');
             text = text.replace(/\s+/g, ' ').trim();

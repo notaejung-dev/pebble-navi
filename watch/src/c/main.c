@@ -81,7 +81,7 @@ enum { CMD_LISTEN_END = 20, CMD_LISTEN_CANCEL = 21 };
 enum { PK_MIC_STOP = 30, PK_RESULT = 31 };
 #define PERSIST_SKEY 1
 #define LISTEN_MAX_MS 30000             // 최대 30초 듣기
-static char s_skey[100];                // Soniox 키
+static char s_skey[201];                // Soniox 키 (최대 200자)
 static Window *s_listen_win;
 static Layer *s_listen_layer;
 static bool s_listening;                // 지금 듣는 중인지
