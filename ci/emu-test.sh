@@ -51,6 +51,9 @@ sleep 1
 adb shell input swipe 160 560 160 120 300
 sleep 2
 adb exec-out screencap -p > $OUT/4-map-settings.png
+# 7) 검색 답 풀기·네이버지도 도보 길찾기 주소 시험 (실제 검색은 키가 있어야 해서 실기에서)
+adb shell am start -n dev.notaejung.navihelper/.MainActivity --es auto searchtest
+sleep 3
 adb logcat -d -s NAVI:I > $OUT/navi.log
 adb logcat -d > $OUT/logcat-full.txt
 cat $OUT/navi.log
@@ -66,6 +69,7 @@ grep -q "GUIDE dist=45m main=구미신당초등학교 sub=목적지까지 dir=7 
 grep -q "GUIDE dist= main=도착 sub=구미신당초등학교 dir=5 new=true" $OUT/navi.log || { echo "FAIL 9: 네이버 종료(도착) 알림"; PASS=0; }
 [ "$(grep -c 'GUIDE END' $OUT/navi.log)" -ge 2 ] || { echo "FAIL 10: 네이버 알림이 사라져도 안내 끝을 모름"; PASS=0; }
 grep -q "MAPTEST ok .*even=true" $OUT/navi.log || { echo "FAIL 11: 지도 그림 바꾸기·묶기·풀기"; PASS=0; }
-if [ $PASS = 1 ]; then echo "PASS: 11가지 모두 통과 (네이버 실제 모양 알림 + 지도 그림 바꾸기)" > $OUT/result.txt
+grep -q "SEARCHTEST ok n=2" $OUT/navi.log || { echo "FAIL 12: 검색 답 풀기·길찾기 주소"; PASS=0; }
+if [ $PASS = 1 ]; then echo "PASS: 12가지 모두 통과 (네이버 알림 + 지도 그림 + 검색 답·길찾기 주소)" > $OUT/result.txt
 else echo "FAIL: navi.log 확인" > $OUT/result.txt; fi
 cat $OUT/result.txt

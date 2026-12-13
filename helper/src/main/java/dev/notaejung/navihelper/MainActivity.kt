@@ -37,6 +37,8 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var idInput: EditText       // 다시 그려도 입력 중인 글이 지워지지 않게 한 번만 만듦
     private lateinit var secretInput: EditText
+    private lateinit var sIdInput: EditText      // 검색 키 (developers.naver.com, 넣지 않아도 됨)
+    private lateinit var sSecretInput: EditText
     private lateinit var preview: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,6 +55,12 @@ class MainActivity : Activity() {
             setText(MapUpdater.clientSecret(this@MainActivity))
         }
         preview = ImageView(this).apply { adjustViewBounds = true }
+        sIdInput = EditText(this).apply { hint = "검색 Client ID (비워 두면 지도 키로 시도)"; setSingleLine(); setText(SearchKeys.id(this@MainActivity)) }
+        sSecretInput = EditText(this).apply {
+            hint = "검색 Client Secret"; setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(SearchKeys.secret(this@MainActivity))
+        }
         render()
         autoTest(intent)
     }
@@ -64,6 +72,7 @@ class MainActivity : Activity() {
 
     // 자동 시험용(빌드 컴퓨터): 가짜 지도 그림을 64색으로 바꾸고 묶었다가 풀어서 똑같이 돌아오는지 확인
     private fun autoTest(i: Intent?) {
+        if (i?.getStringExtra("auto") == "searchtest") { searchTest(); return }
         if (i?.getStringExtra("auto") != "maptest") return
         val bmp = Bitmap.createBitmap(MapUpdater.W, MapUpdater.H, Bitmap.Config.ARGB_8888)
         for (y in 0 until MapUpdater.H) for (x in 0 until MapUpdater.W) {
@@ -85,6 +94,22 @@ class MainActivity : Activity() {
         MapUpdater.lastStatus = "자동 시험 그림 (시계용 ${enc.size}바이트)"
         Log.i(NaviStore.TAG, "MAPTEST ${if (same) "ok" else "BAD"} raw=${px.size} enc=${enc.size} even=${enc.size % 2 == 0}")
         render()
+    }
+
+    // 자동 시험용: 네이버 지역 검색 답(예시) 풀기 + 네이버지도 도보 길찾기 주소 만들기
+    private fun searchTest() {
+        val sample = """{"items":[
+            {"title":"<b>금오산</b>케이블카","roadAddress":"경상북도 구미시 금오산로 419","address":"경상북도 구미시 남통동 1","mapx":"1283131234","mapy":"361087654"},
+            {"title":"구미역 &amp; 광장","roadAddress":"","address":"경상북도 구미시 원평동 1","mapx":"128.3307","mapy":"36.1283"}]}"""
+        val list = Browse.parseLocal(sample)
+        val a = list.getOrNull(0); val b = list.getOrNull(1)
+        val ok1 = a != null && a.name == "금오산케이블카" && a.addr == "구미시 금오산로 419" &&
+            Math.abs(a.lng - 128.3131234) < 1e-6 && Math.abs(a.lat - 36.1087654) < 1e-6
+        val ok2 = b != null && b.name == "구미역 & 광장" && b.addr == "구미시 원평동 1" && Math.abs(b.lat - 36.1283) < 1e-9
+        val uri = if (a != null) Browse.walkRouteUri(this, null, a).toString() else ""
+        val ok3 = uri.startsWith("nmap://route/walk?dlat=36.1087654&dlng=128.3131234&dname=") &&
+            uri.endsWith("&appname=dev.notaejung.navihelper")
+        Log.i(NaviStore.TAG, "SEARCHTEST ${if (ok1 && ok2 && ok3) "ok" else "BAD"} n=${list.size} a=$a b=$b uri=$uri")
     }
 
     // 위치 권한 결과가 오면 화면 다시 그림
@@ -219,7 +244,7 @@ class MainActivity : Activity() {
         }
         // 확대 단계: 숫자가 클수록 좁은 곳을 크게
         val lv = MapUpdater.level(this)
-        line("지도 확대 단계: $lv  (${MapUpdater.LEVEL_MIN} 넓게 ~ ${MapUpdater.LEVEL_MAX} 자세히)", ok = null)
+        line("지도 확대 단계: $lv  (${MapUpdater.LEVEL_MIN} 넓게 ~ ${MapUpdater.LEVEL_MAX} 자세히, 시계 위·아래 버튼으로는 ${MapUpdater.ZOOM_MIN}~${MapUpdater.ZOOM_MAX})", ok = null)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (n in MapUpdater.LEVEL_MIN..MapUpdater.LEVEL_MAX) row.addView(Button(this).apply {
             text = if (n == lv) "[$n]" else "$n"
@@ -233,6 +258,28 @@ class MainActivity : Activity() {
             preview.setImageBitmap(bmp)
             (preview.parent as? LinearLayout)?.removeView(preview)
             root.addView(preview, LinearLayout.LayoutParams(dp(200), dp(228)))
+        }
+
+        // 3-2) 검색·길찾기 (시계 메뉴에서 쓰는 기능)
+        section("3-2. 장소 검색·길찾기")
+        line("시계 메뉴의 '장소 검색'은 네이버 지역 검색을 써요. 먼저 위의 지도 키로 해 보고, 안 되면 developers.naver.com 의 검색 API 키를 여기에 넣어 주세요.", ok = null)
+        for (v in listOf(sIdInput, sSecretInput)) { (v.parent as? LinearLayout)?.removeView(v); root.addView(v) }
+        button("검색 키 저장") {
+            SearchKeys.save(this, sIdInput.text.toString(), sSecretInput.text.toString())
+            Browse.lastSearchStatus = if (SearchKeys.id(this).isNotBlank()) "검색 키 저장됨" else "검색 키 비움 (지도 키로 검색)"
+            render()
+        }
+        if (Browse.lastSearchStatus.isNotEmpty())
+            line(Browse.lastSearchStatus, ok = !Browse.lastSearchStatus.contains("실패"))
+        Browse.selected?.let { line("고른 장소: ${it.name} (${it.addr})", ok = null) }
+        // 시계에서 누른 길찾기로 폰에 네이버지도를 띄우려면 '다른 앱 위에 표시'가 필요
+        if (Settings.canDrawOverlays(this)) {
+            line("다른 앱 위에 표시: 허용됨 — 시계에서 길찾기를 누르면 네이버지도가 바로 열려요", ok = true)
+        } else {
+            line("다른 앱 위에 표시: 꺼짐 — 이대로면 시계 길찾기 때 폰 알림을 눌러야 열려요", ok = false)
+            button("'다른 앱 위에 표시' 허용하기") {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
         }
 
         // 4) 시험

@@ -3,7 +3,9 @@
 // - 화면: 위 막대(상태) / 방향 그림 / 거리 / 안내 글 / 보조 줄
 // - 새 회전 안내가 오면 진동 (도착은 긴 진동), 길안내 중에는 화면 불을 계속 켜 둠 (나가면 원래대로)
 // - 지도 화면: 폰이 보내 주는 네이버 지도 그림(200×228) 위에 안내 막대 + 내 위치 점
-// - 위·아래 버튼: 지도 화면 ↔ 큰 화살표 화면, 가운데 버튼: 폰에 현재 안내 다시 요청, 뒤로 버튼: 앱 종료
+// - 길안내가 아닐 때는 지도 둘러보기 (GMap과 같은 사용법): 내 위치·장소 검색(음성)·고른 장소 핀·길찾기
+// - 위 버튼: 확대, 아래 버튼: 축소, 가운데 버튼: 메뉴, 뒤로 버튼: 앱 종료
+//   메뉴: 내 위치 / 장소 검색 / 검색 결과 보기 / 길찾기(폰에서 네이버지도 도보 길찾기 열기) / 선택 지우기 / 지도↔큰 화살표
 #include <pebble.h>
 
 // ---- 화면 배치 (emery 200×228) ----
@@ -15,9 +17,12 @@
 #define SUB_Y 198       // 보조 줄 위치
 
 // ---- 폰과 주고받는 약속 (폰 도우미 WatchBridge.kt 와 같아야 함) ----
-// 시계→폰 CMD: 1=인사(지금 안내 달라)
-// 폰→시계 STATE: 0=기다림, 1=안내 중(DIST, MAIN, SUB, DIR, VIBE), 2=안내 끝
-enum { CMD_HELLO = 1 };
+// 시계→폰 CMD: 1=인사(지금 안내 달라), 3=내 위치 지도, 4=확대, 5=축소, 6=검색(QUERY), 7=결과 고름(INDEX),
+//              8=길찾기(고른 장소로 네이버지도 도보 길찾기), 9=고른 장소 지우기
+// 폰→시계 STATE: 0=둘러보기(MAIN=제목, SUB=보조), 1=안내 중(DIST, MAIN, SUB, DIR, VIBE), 2=안내 끝
+//         TOAST=짧은 안내 글, COUNT·RIDX·RNAME·RADDR=검색 결과, MAPME=지도 가운데가 내 위치인지
+enum { CMD_HELLO = 1, CMD_MY_LOCATION = 3, CMD_ZOOM_IN = 4, CMD_ZOOM_OUT = 5, CMD_SEARCH = 6,
+       CMD_PICK = 7, CMD_ROUTE = 8, CMD_CLEAR = 9 };
 enum { STATE_WAIT = 0, STATE_GUIDE = 1, STATE_END = 2, STATE_CONNECTING = 9 };
 // 방향 번호 (폰 GuideParser.kt 의 DIR_ 와 같음)
 enum { DIR_NONE = 0, DIR_LEFT, DIR_RIGHT, DIR_STRAIGHT, DIR_UTURN, DIR_GOAL, DIR_CROSS, DIR_DEST };
@@ -47,6 +52,23 @@ static bool s_has_map;         // 완성된 지도를 한 번이라도 받았는
 static uint32_t s_img_next;    // 다음에 올 조각의 위치 (안 맞으면 버림)
 static uint32_t s_img_pix;     // 지금까지 채운 점 개수
 static bool s_img_ok;          // 지금 받는 그림이 정상 진행 중인지
+static bool s_img_me;          // 지금 받는 그림의 가운데가 내 위치인지
+static bool s_map_me = true;   // 보이는 지도의 가운데가 내 위치인지 (그러면 빨간 점)
+
+// ---- 짧은 안내 글 (화면 아래쪽에 3초) ----
+static char s_toast[128];
+static AppTimer *s_toast_timer;
+
+// ---- 검색 결과 ----
+#define MAX_RESULTS 8
+static char s_rname[MAX_RESULTS][96];   // 한글 1글자 = 3바이트
+static char s_raddr[MAX_RESULTS][128];
+static int s_rcount;                    // 받은 결과 개수
+static bool s_has_pick;                 // 장소를 하나 골라 두었는지 (길찾기·지우기 메뉴용)
+static Window *s_menu_win, *s_results_win;
+static MenuLayer *s_menu_layer, *s_results_layer;
+static DictationSession *s_dict;
+static int s_last_cmd;                  // 마지막으로 폰에 보낸 명령 (못 보냈을 때 안내용)
 
 // 네이버지도 느낌의 초록 (흑백 시계에서는 검정)
 #define GREEN PBL_IF_COLOR_ELSE(GColorIslamicGreen, GColorBlack)
@@ -190,12 +212,14 @@ static void draw_map_view(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
   graphics_draw_bitmap_in_rect(ctx, s_map, GRect(0, 0, MAP_W, MAP_H));
 
-  // 내 위치 (지도 가운데): 흰 테두리 빨간 점
-  GPoint me = GPoint(MAP_W / 2, MAP_H / 2);
-  graphics_context_set_fill_color(ctx, GColorWhite);
-  graphics_fill_circle(ctx, me, 8);
-  graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorRed, GColorBlack));
-  graphics_fill_circle(ctx, me, 5);
+  // 내 위치 (지도 가운데가 내 위치일 때만): 흰 테두리 빨간 점
+  if (s_map_me) {
+    GPoint me = GPoint(MAP_W / 2, MAP_H / 2);
+    graphics_context_set_fill_color(ctx, GColorWhite);
+    graphics_fill_circle(ctx, me, 8);
+    graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorRed, GColorBlack));
+    graphics_fill_circle(ctx, me, 5);
+  }
 
   // 위쪽 안내 막대
   bool guiding = (s_state == STATE_GUIDE);
@@ -205,7 +229,7 @@ static void draw_map_view(Layer *layer, GContext *ctx) {
   draw_dir(ctx, GRect(4, 4, 40, 40), dir);
 
   const char *l1 = s_dist, *l2 = s_main;
-  if (s_state == STATE_WAIT) { l1 = "기다리는 중"; l2 = s_top; }
+  if (s_state == STATE_WAIT) { l1 = s_main[0] ? s_main : "둘러보기"; l2 = s_sub; }   // 둘러보기: 장소 이름·확대 단계
   else if (s_state == STATE_END) { l1 = "안내 끝"; l2 = ""; }
   else if (s_state == STATE_CONNECTING) { l1 = "폰 연결 중…"; l2 = ""; }
   else if (!l1[0]) { l1 = s_main; l2 = s_sub; }   // 거리가 없으면 안내 글을 위 줄로
@@ -218,9 +242,41 @@ static void draw_map_view(Layer *layer, GContext *ctx) {
                      GTextAlignmentLeft, NULL);
 }
 
+// 짧은 안내 글: 화면 아래쪽 검은 상자에 흰 글씨 (두 줄까지)
+static void draw_toast(Layer *layer, GContext *ctx) {
+  if (!s_toast[0]) return;
+  GRect b = layer_get_bounds(layer);
+  GFont f = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GRect tr = GRect(10, 0, b.size.w - 20, 48);
+  GSize sz = graphics_text_layout_get_content_size(s_toast, f, tr, GTextOverflowModeTrailingEllipsis,
+                                                   GTextAlignmentCenter);
+  int h = sz.h + 10;
+  GRect box = GRect(4, b.size.h - h - 4, b.size.w - 8, h);
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, box, 8, GCornersAll);
+  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_draw_text(ctx, s_toast, f, GRect(10, box.origin.y + 2, b.size.w - 20, sz.h + 4),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+}
+
 static void canvas_update(Layer *layer, GContext *ctx) {
   if (s_view == VIEW_MAP && s_has_map && s_map) draw_map_view(layer, ctx);
   else draw_arrow_view(layer, ctx);
+  draw_toast(layer, ctx);
+}
+
+static void toast_timer_cb(void *data) {
+  s_toast_timer = NULL;
+  s_toast[0] = '\0';
+  layer_mark_dirty(s_canvas);
+}
+
+// 짧은 안내 글 띄우기 (3초 뒤 사라짐)
+static void show_toast(const char *t) {
+  snprintf(s_toast, sizeof(s_toast), "%s", t ? t : "");
+  if (s_toast_timer) app_timer_cancel(s_toast_timer);
+  s_toast_timer = app_timer_register(3000, toast_timer_cb, NULL);
+  layer_mark_dirty(s_canvas);
 }
 
 static void set_top(const char *s) {
@@ -234,6 +290,18 @@ static void send_hello(void) {
   DictionaryIterator *it;
   if (app_message_outbox_begin(&it) != APP_MSG_OK) return;
   dict_write_uint8(it, MESSAGE_KEY_CMD, CMD_HELLO);
+  s_last_cmd = CMD_HELLO;
+  app_message_outbox_send();
+}
+
+// 폰에 명령 하나 보내기 (검색어·결과 번호가 있으면 함께)
+static void send_cmd(int cmd, const char *query, int index) {
+  DictionaryIterator *it;
+  if (app_message_outbox_begin(&it) != APP_MSG_OK) { show_toast("폰에 못 보냄 (잠시 뒤 다시)"); return; }
+  dict_write_uint8(it, MESSAGE_KEY_CMD, cmd);
+  if (query) dict_write_cstring(it, MESSAGE_KEY_QUERY, query);
+  if (index >= 0) dict_write_uint8(it, MESSAGE_KEY_INDEX, index);
+  s_last_cmd = cmd;
   app_message_outbox_send();
 }
 
@@ -274,7 +342,11 @@ static void image_chunk(DictionaryIterator *iter) {
     s_map = gbitmap_create_blank(GSize(MAP_W, MAP_H), GBitmapFormat8Bit);
     if (!s_map) return;   // 메모리 부족: 지도 없이 화살표 화면만
   }
-  if (off == 0) { s_img_next = 0; s_img_pix = 0; s_img_ok = true; }   // 새 그림 시작
+  if (off == 0) {                      // 새 그림 시작
+    s_img_next = 0; s_img_pix = 0; s_img_ok = true;
+    Tuple *me = dict_find(iter, MESSAGE_KEY_MAPME);
+    s_img_me = me ? tuple_int(me) != 0 : true;
+  }
   if (!s_img_ok || off != s_img_next) { s_img_ok = false; return; }  // 조각이 빠짐: 다음 그림까지 버림
 
   uint8_t *data = gbitmap_get_data(s_map);
@@ -293,13 +365,101 @@ static void image_chunk(DictionaryIterator *iter) {
   if (s_img_next >= total) {           // 마지막 조각: 지도 완성
     s_img_ok = false;
     s_has_map = true;
+    s_map_me = s_img_me;
     layer_mark_dirty(s_canvas);
+  }
+}
+
+#ifdef DEMO
+static void demo_show(int i);
+static void demo_fake_map(void);
+static void demo_results(void);
+static void demo_pick(int i);
+static int s_demo_i;
+#endif
+
+// ---------- 검색 결과 목록 창 ----------
+
+static uint16_t res_rows(MenuLayer *m, uint16_t sec, void *ctx) { return s_rcount; }
+
+static int16_t res_cell_h(MenuLayer *m, MenuIndex *idx, void *ctx) { return 52; }
+
+// 결과 한 줄: 위는 장소 이름(굵게), 아래는 "350m · 주소"
+static void res_draw(GContext *ctx, const Layer *cell, MenuIndex *idx, void *data) {
+  GRect b = layer_get_bounds(cell);
+  int i = idx->row;
+  graphics_draw_text(ctx, s_rname[i], fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                     GRect(6, -4, b.size.w - 10, 28), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentLeft, NULL);
+  graphics_draw_text(ctx, s_raddr[i], fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                     GRect(6, 24, b.size.w - 10, 24), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentLeft, NULL);
+}
+
+// 결과 고름: 폰에 번호를 보내고(그 장소가 지도 가운데에 핀으로 옴) 지도 화면으로 돌아감
+static void res_select(MenuLayer *m, MenuIndex *idx, void *ctx) {
+#ifdef DEMO
+  demo_pick(idx->row);
+#else
+  send_cmd(CMD_PICK, NULL, idx->row);
+  show_toast("지도 불러오는 중…");
+#endif
+  s_has_pick = true;
+  s_view = VIEW_MAP;
+  window_stack_remove(s_results_win, true);
+}
+
+static void res_win_load(Window *w) {
+  Layer *root = window_get_root_layer(w);
+  s_results_layer = menu_layer_create(layer_get_bounds(root));
+  menu_layer_set_callbacks(s_results_layer, NULL, (MenuLayerCallbacks){
+    .get_num_rows = res_rows, .get_cell_height = res_cell_h,
+    .draw_row = res_draw, .select_click = res_select,
+  });
+  menu_layer_set_highlight_colors(s_results_layer, GREEN, GColorWhite);
+  menu_layer_set_click_config_onto_window(s_results_layer, w);
+  layer_add_child(root, menu_layer_get_layer(s_results_layer));
+}
+
+static void res_win_unload(Window *w) {
+  menu_layer_destroy(s_results_layer);
+  s_results_layer = NULL;
+}
+
+// 결과 창 보이기 (이미 떠 있으면 내용만 새로)
+static void show_results(void) {
+  if (!s_results_win) {
+    s_results_win = window_create();
+    window_set_window_handlers(s_results_win, (WindowHandlers){ .load = res_win_load, .unload = res_win_unload });
+  }
+  if (window_stack_contains_window(s_results_win)) {
+    if (s_results_layer) menu_layer_reload_data(s_results_layer);
+  } else {
+    window_stack_push(s_results_win, true);
+  }
+}
+
+// 폰에서 검색 결과가 하나씩 옴: 마지막 것이 오면 목록 창을 띄움
+static void results_received(DictionaryIterator *iter, int count) {
+  if (count <= 0) { s_rcount = 0; show_toast("검색 결과가 없어요"); return; }
+  int i = tuple_int(dict_find(iter, MESSAGE_KEY_RIDX));
+  if (i < 0 || i >= MAX_RESULTS) return;
+  copy_text(iter, MESSAGE_KEY_RNAME, s_rname[i], sizeof(s_rname[i]));
+  copy_text(iter, MESSAGE_KEY_RADDR, s_raddr[i], sizeof(s_raddr[i]));
+  if (i == count - 1 || i == MAX_RESULTS - 1) {
+    s_rcount = count < MAX_RESULTS ? count : MAX_RESULTS;
+    s_toast[0] = '\0';
+    show_results();
   }
 }
 
 // 폰에서 안내·지도가 옴
 static void inbox_received(DictionaryIterator *iter, void *context) {
   if (dict_find(iter, MESSAGE_KEY_IMG)) { s_phone_ok = true; image_chunk(iter); return; }
+  Tuple *toast = dict_find(iter, MESSAGE_KEY_TOAST);
+  if (toast && toast->type == TUPLE_CSTRING) { s_phone_ok = true; show_toast(toast->value->cstring); return; }
+  Tuple *cnt = dict_find(iter, MESSAGE_KEY_COUNT);
+  if (cnt) { s_phone_ok = true; results_received(iter, tuple_int(cnt)); return; }
   Tuple *st = dict_find(iter, MESSAGE_KEY_STATE);
   if (!st) return;
   s_phone_ok = true;
@@ -321,6 +481,10 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
     set_top("끝");
     light_enable(false);   // 안내 끝: 불을 원래대로(자동으로 꺼짐)
   } else {
+    // 둘러보기: 위쪽 막대 글 (장소 이름·확대 단계)
+    copy_text(iter, MESSAGE_KEY_DIST, s_dist, sizeof(s_dist));
+    copy_text(iter, MESSAGE_KEY_MAIN, s_main, sizeof(s_main));
+    copy_text(iter, MESSAGE_KEY_SUB, s_sub, sizeof(s_sub));
     set_top("준비됨");
     light_enable(false);
   }
@@ -329,6 +493,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
 
 // 폰에 인사를 못 보냄: 도우미가 아직 연결 전일 수 있어서 2초 뒤 다시 (5번까지)
 static void outbox_failed(DictionaryIterator *iter, AppMessageResult reason, void *context) {
+  if (s_last_cmd != CMD_HELLO) { show_toast("폰 도우미에 못 보냄"); return; }
   if (s_hello_tries < 5) {
     s_hello_tries++;
     s_hello_timer = app_timer_register(2000, hello_timer_cb, NULL);
@@ -337,33 +502,134 @@ static void outbox_failed(DictionaryIterator *iter, AppMessageResult reason, voi
   }
 }
 
-// ---------- 버튼 ----------
+// ---------- 메뉴 창 (가운데 버튼) ----------
 
-// 가운데 버튼: 지금 안내 다시 받기 (DEMO에서는 예시 화면 넘기기)
+enum { MI_MYLOC, MI_SEARCH, MI_RESULTS, MI_ROUTE, MI_CLEAR, MI_VIEW };
+static int s_mi[8];        // 지금 메뉴에 보이는 항목들 (상황에 따라 다름)
+static int s_mi_count;
+
+// 지금 상황에 맞는 메뉴 항목 고르기
+static void build_menu(void) {
+  s_mi_count = 0;
+  s_mi[s_mi_count++] = MI_MYLOC;
+  s_mi[s_mi_count++] = MI_SEARCH;
+  if (s_rcount > 0) s_mi[s_mi_count++] = MI_RESULTS;
+  if (s_has_pick) { s_mi[s_mi_count++] = MI_ROUTE; s_mi[s_mi_count++] = MI_CLEAR; }
+  if (s_state == STATE_GUIDE) s_mi[s_mi_count++] = MI_VIEW;
+}
+
+static uint16_t menu_rows(MenuLayer *m, uint16_t sec, void *ctx) { return s_mi_count; }
+
+static void menu_draw(GContext *ctx, const Layer *cell, MenuIndex *idx, void *data) {
+  const char *t = "", *sub = NULL;
+  switch (s_mi[idx->row]) {
+    case MI_MYLOC:   t = "내 위치"; sub = "지도 가운데를 내 위치로"; break;
+    case MI_SEARCH:  t = "장소 검색"; sub = "음성으로 말하기"; break;
+    case MI_RESULTS: t = "검색 결과 보기"; sub = NULL; break;
+    case MI_ROUTE:   t = "길찾기"; sub = "폰에서 네이버지도 도보"; break;
+    case MI_CLEAR:   t = "선택 지우기"; sub = "핀·목적지 지우기"; break;
+    case MI_VIEW:    t = s_view == VIEW_MAP ? "큰 화살표 보기" : "지도 보기"; sub = "길안내 화면 바꾸기"; break;
+  }
+  menu_cell_basic_draw(ctx, cell, t, sub, NULL);
+}
+
+// 받아쓰기(음성 인식) 결과: 글이 나오면 폰에 검색을 부탁
+static void dict_cb(DictationSession *ses, DictationSessionStatus st, char *text, void *ctx) {
+  if (st == DictationSessionStatusSuccess && text && text[0]) {
+    char msg[128];
+    snprintf(msg, sizeof(msg), "'%s' 검색 중…", text);
+    show_toast(msg);
 #ifdef DEMO
-static void demo_show(int i);
-static void demo_fake_map(void);
-static int s_demo_i;
+    demo_results();
+#else
+    send_cmd(CMD_SEARCH, text, -1);
 #endif
+  } else if (st != DictationSessionStatusFailureTranscriptionRejected) {
+    show_toast("음성 입력 실패");
+  }
+}
+
+static void start_search(void) {
+#ifdef DEMO
+  demo_results();   // 에뮬레이터에는 마이크가 없어서 예시 결과로
+  return;
+#endif
+  if (!s_dict) s_dict = dictation_session_create(256, dict_cb, NULL);
+  if (!s_dict) { show_toast("음성 입력을 쓸 수 없어요"); return; }
+  dictation_session_enable_confirmation(s_dict, true);   // 알아들은 글을 보여 주고 확인
+  dictation_session_start(s_dict);
+}
+
+static void menu_select(MenuLayer *m, MenuIndex *idx, void *ctx) {
+  int item = s_mi[idx->row];
+  window_stack_remove(s_menu_win, false);   // 메뉴는 닫고
+  switch (item) {
+    case MI_MYLOC:   send_cmd(CMD_MY_LOCATION, NULL, -1); show_toast("내 위치 찾는 중…"); s_view = VIEW_MAP; break;
+    case MI_SEARCH:  start_search(); break;
+    case MI_RESULTS: show_results(); break;
+    case MI_ROUTE:   send_cmd(CMD_ROUTE, NULL, -1); show_toast("폰에서 길찾기 여는 중…"); break;
+    case MI_CLEAR:   send_cmd(CMD_CLEAR, NULL, -1); s_has_pick = false; break;
+    case MI_VIEW:    s_view = (s_view == VIEW_MAP) ? VIEW_ARROW : VIEW_MAP; layer_mark_dirty(s_canvas); break;
+  }
+}
+
+static void menu_win_load(Window *w) {
+  Layer *root = window_get_root_layer(w);
+  s_menu_layer = menu_layer_create(layer_get_bounds(root));
+  menu_layer_set_callbacks(s_menu_layer, NULL, (MenuLayerCallbacks){
+    .get_num_rows = menu_rows, .draw_row = menu_draw, .select_click = menu_select,
+  });
+  menu_layer_set_highlight_colors(s_menu_layer, GREEN, GColorWhite);
+  menu_layer_set_click_config_onto_window(s_menu_layer, w);
+  layer_add_child(root, menu_layer_get_layer(s_menu_layer));
+}
+
+static void menu_win_unload(Window *w) {
+  menu_layer_destroy(s_menu_layer);
+  s_menu_layer = NULL;
+}
+
+static void open_menu(void) {
+  build_menu();
+  if (!s_menu_win) {
+    s_menu_win = window_create();
+    window_set_window_handlers(s_menu_win, (WindowHandlers){ .load = menu_win_load, .unload = menu_win_unload });
+  }
+  window_stack_push(s_menu_win, true);
+}
+
+// ---------- 지도 화면 버튼 ----------
+
+// 가운데 버튼: 메뉴
 static void select_click(ClickRecognizerRef r, void *ctx) {
+  open_menu();
+}
+
+// 위 버튼: 확대 (DEMO에서는 예시 화면 넘기기)
+static void up_click(ClickRecognizerRef r, void *ctx) {
 #ifdef DEMO
   demo_show(++s_demo_i);
 #else
-  s_hello_tries = 0;
-  send_hello();
+  send_cmd(CMD_ZOOM_IN, NULL, -1);
+  show_toast("확대…");
 #endif
 }
 
-// 위·아래 버튼: 지도 화면 ↔ 큰 화살표 화면
-static void toggle_view(ClickRecognizerRef r, void *ctx) {
+// 아래 버튼: 축소 (DEMO에서는 큰 화살표 ↔ 지도)
+static void down_click(ClickRecognizerRef r, void *ctx) {
+#ifdef DEMO
   s_view = (s_view == VIEW_MAP) ? VIEW_ARROW : VIEW_MAP;
   layer_mark_dirty(s_canvas);
+#else
+  send_cmd(CMD_ZOOM_OUT, NULL, -1);
+  show_toast("축소…");
+#endif
 }
 
 static void click_config(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
-  window_single_click_subscribe(BUTTON_ID_UP, toggle_view);
-  window_single_click_subscribe(BUTTON_ID_DOWN, toggle_view);
+  window_single_click_subscribe(BUTTON_ID_UP, up_click);
+  window_single_click_subscribe(BUTTON_ID_DOWN, down_click);
 }
 
 // ---------- 화면 확인용 예시 (빌드 컴퓨터 DEMO 빌드에서만) ----------
@@ -386,6 +652,28 @@ static void demo_show(int i) {
   snprintf(s_main, sizeof(s_main), "%s", d[i].main);
   snprintf(s_sub, sizeof(s_sub), "%s", d[i].sub);
   set_top(s_state == STATE_GUIDE ? "안내 중" : "준비됨");
+}
+
+// 예시 검색 결과 (DEMO)
+static void demo_results(void) {
+  static const char *n[] = { "금오산케이블카", "금오산도립공원", "금오산 대혜폭포" };
+  static const char *a[] = { "1.2km · 구미시 금오산로 419", "1.4km · 구미시 남통동 산33", "2.0km · 구미시 남통동" };
+  for (int i = 0; i < 3; i++) {
+    snprintf(s_rname[i], sizeof(s_rname[i]), "%s", n[i]);
+    snprintf(s_raddr[i], sizeof(s_raddr[i]), "%s", a[i]);
+  }
+  s_rcount = 3;
+  s_toast[0] = '\0';
+  show_results();
+}
+
+// 예시 결과 고름 (DEMO): 가운데가 고른 장소인 지도 + 막대 글
+static void demo_pick(int i) {
+  s_state = STATE_WAIT;
+  s_map_me = false;
+  snprintf(s_main, sizeof(s_main), "%s", s_rname[i]);
+  snprintf(s_sub, sizeof(s_sub), "1.2km · 확대 14");
+  layer_mark_dirty(s_canvas);
 }
 
 // 화면 확인용 가짜 지도: 베이지 바탕, 흰 도로, 초록 공원, 파란 물 (실제 지도는 폰이 보냄)
@@ -424,7 +712,7 @@ static void init(void) {
   app_message_register_inbox_received(inbox_received);
   app_message_register_outbox_failed(outbox_failed);
   // 받는 칸: 지도 조각(2000바이트)+머리 부분이 들어가게
-  app_message_open(2200, 64);
+  app_message_open(2200, 300);   // 보내는 칸: 검색어(한글 최대 약 80자)
 
   s_win = window_create();
   window_set_window_handlers(s_win, (WindowHandlers){ .load = win_load, .unload = win_unload });
@@ -442,6 +730,9 @@ static void init(void) {
 static void deinit(void) {
   light_enable(false);   // 왼쪽(뒤로) 버튼으로 나가거나 앱이 닫힐 때: 불을 원래대로
   window_destroy(s_win);
+  if (s_menu_win) window_destroy(s_menu_win);
+  if (s_results_win) window_destroy(s_results_win);
+  if (s_dict) dictation_session_destroy(s_dict);
   if (s_map) gbitmap_destroy(s_map);
 }
 

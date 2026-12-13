@@ -7,6 +7,15 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- 시계에서 누른 길찾기로 폰에 네이버지도를 띄우기 ('다른 앱 위에 표시') -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 그 권한이 없을 때 '눌러서 길찾기 열기' 알림 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- 네이버지도 앱이 깔려 있는지 확인·호출 (안드로이드 11 이상 패키지 보기 제한) -->
+    <queries>
+        <package android:name="com.nhn.android.nmap" />
+    </queries>
 
     <application
         android:label="길안내 도우미"

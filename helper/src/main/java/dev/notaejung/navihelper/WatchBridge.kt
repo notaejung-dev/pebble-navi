@@ -31,6 +31,13 @@ object WatchBridge {
     private const val K_IMG = 8u     // 지도 그림 조각 (RLE 바이트)
     private const val K_IMGOFF = 9u  // 이 조각이 전체에서 시작하는 위치 (0이면 새 그림)
     private const val K_IMGTOTAL = 10u  // 그림 전체 바이트 수
+    private const val K_MAPME = 11u  // 1이면 지도 가운데가 내 위치 (시계가 빨간 점을 그림)
+    // (12=QUERY, 13=INDEX 는 시계 → 폰)
+    private const val K_COUNT = 14u  // 검색 결과 개수
+    private const val K_RIDX = 15u   // 결과 번호
+    private const val K_RNAME = 16u  // 결과 이름
+    private const val K_RADDR = 17u  // 결과 보조 줄 ("350m · 주소")
+    private const val K_TOAST = 18u  // 시계 아래쪽에 잠깐 보이는 안내 글
     private const val IMG_CHUNK = 2000  // 한 번에 보내는 그림 크기 (짝수, 시계 받는 칸보다 작게)
 
     @Volatile var watchAppOpen = false   // 시계에서 길안내 앱이 열려 있는지
@@ -116,11 +123,11 @@ object WatchBridge {
         val g = NaviStore.lastGuide
         if (NaviStore.active && g != null) {
             sendGuide(ctx, g, vibrate = false, reopen = false, force = true)
-            MapUpdater.lastEncoded?.let { sendImage(ctx, it) }   // 마지막 지도도 다시
+            MapUpdater.lastEncoded?.let { sendImage(ctx, it, MapUpdater.lastMeAtCenter) }   // 마지막 지도도 다시
         } else {
-            scope.launch {
-                lock.withLock { push(ctx, "기다림", mapOf(K_STATE to PebbleDictionaryItem.UInt8(0u))) }
-            }
+            // 길안내 중이 아니면 둘러보기: 위쪽 막대 글 + 지금 보기의 지도 (키가 없으면 글만)
+            if (MapUpdater.hasKey(ctx)) Browse.showMap(ctx, freshLocation = true)
+            else sendBrowse(ctx, "지도 키 없음", "폰 도우미에서 키를 넣어 주세요")
         }
     }
 
@@ -128,7 +135,7 @@ object WatchBridge {
      * 지도 그림 보내기: 2000바이트씩 조각내어 차례로. 한 조각이라도 실패하면 그 그림은 그만둠
      * (시계는 위치(IMGOFF)가 안 맞는 조각을 버리고 다음 그림을 기다림).
      */
-    fun sendImage(ctx: Context, enc: ByteArray) {
+    fun sendImage(ctx: Context, enc: ByteArray, meAtCenter: Boolean = true) {
         scope.launch {
             imgLock.withLock {
                 var off = 0
@@ -136,6 +143,7 @@ object WatchBridge {
                     val end = minOf(off + IMG_CHUNK, enc.size)
                     val ok = lock.withLock {
                         push(ctx, "지도 ${end * 100 / enc.size}%", mapOf(
+                            K_MAPME to PebbleDictionaryItem.UInt8(if (meAtCenter) 1u else 0u),
                             K_IMGOFF to PebbleDictionaryItem.UInt32(off.toUInt()),
                             K_IMGTOTAL to PebbleDictionaryItem.UInt32(enc.size.toUInt()),
                             K_IMG to PebbleDictionaryItem.Bytes(enc.copyOfRange(off, end)),
@@ -143,6 +151,48 @@ object WatchBridge {
                     }
                     if (!ok) break
                     off = end
+                }
+            }
+        }
+    }
+
+    // 둘러보기(길안내 아님) 위쪽 막대 글: 제목·보조 줄
+    fun sendBrowse(ctx: Context, title: String, sub: String) {
+        scope.launch {
+            lock.withLock {
+                push(ctx, "둘러보기", mapOf(
+                    K_STATE to PebbleDictionaryItem.UInt8(0u),
+                    K_DIST to PebbleDictionaryItem.Text(""),
+                    K_MAIN to PebbleDictionaryItem.Text(trimUtf8(title, 120)),
+                    K_SUB to PebbleDictionaryItem.Text(trimUtf8(sub, 120)),
+                    K_DIR to PebbleDictionaryItem.UInt8(0u),
+                    K_VIBE to PebbleDictionaryItem.UInt8(0u),
+                ))
+            }
+        }
+    }
+
+    // 시계 아래쪽에 3초쯤 보이는 짧은 안내 ("검색 중…", "확대 14" 등)
+    fun sendToast(ctx: Context, text: String) {
+        scope.launch { lock.withLock { push(ctx, "알림", mapOf(K_TOAST to PebbleDictionaryItem.Text(trimUtf8(text, 120)))) } }
+    }
+
+    // 검색 결과 목록: 하나씩 차례로 보냄 (개수 0이면 '결과 없음')
+    fun sendResults(ctx: Context, items: List<Pair<String, String>>) {
+        scope.launch {
+            lock.withLock {
+                if (items.isEmpty()) {
+                    push(ctx, "결과", mapOf(K_COUNT to PebbleDictionaryItem.UInt8(0u)))
+                    return@withLock
+                }
+                for ((i, it) in items.withIndex()) {
+                    val ok = push(ctx, "결과 ${i + 1}/${items.size}", mapOf(
+                        K_COUNT to PebbleDictionaryItem.UInt8(items.size.toUByte()),
+                        K_RIDX to PebbleDictionaryItem.UInt8(i.toUByte()),
+                        K_RNAME to PebbleDictionaryItem.Text(trimUtf8(it.first, 90)),
+                        K_RADDR to PebbleDictionaryItem.Text(trimUtf8(it.second, 120)),
+                    ))
+                    if (!ok) break
                 }
             }
         }
