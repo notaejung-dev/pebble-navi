@@ -118,6 +118,17 @@ object WatchBridge {
         }
     }
 
+    private var lastCurrentAt = 0L
+
+    // 앱 열림 신호와 인사가 거의 동시에 오면 한 번만 보냄 (2초 안의 두 번째는 건너뜀)
+    @Synchronized
+    fun sendCurrentSoon(ctx: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastCurrentAt < 2000) return
+        lastCurrentAt = now
+        sendCurrent(ctx)
+    }
+
     // 시계 앱이 막 열렸을 때: 지금 상태를 바로 보냄 (진동 없이)
     fun sendCurrent(ctx: Context) {
         val g = NaviStore.lastGuide

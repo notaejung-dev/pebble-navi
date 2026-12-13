@@ -39,6 +39,7 @@ static char s_top[40] = "폰 연결 중…";
 
 static AppTimer *s_hello_timer, *s_phone_timer;
 static int s_hello_tries;
+static bool s_no_reply;     // 12초가 지나도 폰 도우미 답이 없음
 static bool s_phone_ok;   // 폰 도우미에게서 한 번이라도 답을 받았는지
 
 // ---- 지도 그림 ----
@@ -195,6 +196,7 @@ static void draw_arrow_view(Layer *layer, GContext *ctx) {
   const char *m = s_main, *s = s_sub;
   if (s_state == STATE_WAIT) { m = "길안내 기다리는 중"; s = "네이버지도에서 시작하세요"; }
   else if (s_state == STATE_END) { m = "안내가 끝났어요"; s = ""; }
+  else if (s_state == STATE_CONNECTING && s_no_reply) { m = "폰 도우미 응답 없음"; s = "폰에서 길안내 도우미를 열어 보세요"; }
   else if (s_state == STATE_CONNECTING) { m = "폰 연결 중…"; s = ""; }
   int main_y = (s_state == STATE_GUIDE && s_dist[0]) ? MAIN_Y : DIST_Y + 14;
   graphics_context_set_text_color(ctx, GColorBlack);
@@ -305,14 +307,22 @@ static void send_cmd(int cmd, const char *query, int index) {
   app_message_outbox_send();
 }
 
+// 인사: 폰 도우미가 답할 때까지 3초마다 다시 보냄 (10번까지).
+// 시계가 보낸 인사가 도우미에 닿기 전에 사라지는 경우가 있어서, 보내기 실패가 없어도 다시 보냄
 static void hello_timer_cb(void *data) {
   s_hello_timer = NULL;
+  if (s_phone_ok) return;            // 이미 답을 받음
   send_hello();
+  if (++s_hello_tries < 10) s_hello_timer = app_timer_register(3000, hello_timer_cb, NULL);
 }
 
 static void phone_timer_cb(void *data) {
   s_phone_timer = NULL;
-  if (!s_phone_ok) set_top("폰 도우미 응답 없음");
+  if (!s_phone_ok) {
+    set_top("폰 도우미 응답 없음");
+    s_no_reply = true;               // 가운데 글도 '응답 없음'으로
+    layer_mark_dirty(s_canvas);
+  }
 }
 
 // 숫자 값 꺼내기 (폰이 보낸 크기에 상관없이)
@@ -491,15 +501,10 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   layer_mark_dirty(s_canvas);
 }
 
-// 폰에 인사를 못 보냄: 도우미가 아직 연결 전일 수 있어서 2초 뒤 다시 (5번까지)
+// 폰에 못 보냄: 인사가 아니면 짧은 안내, 인사를 10번 다 못 보냈으면 위쪽에 표시
 static void outbox_failed(DictionaryIterator *iter, AppMessageResult reason, void *context) {
   if (s_last_cmd != CMD_HELLO) { show_toast("폰 도우미에 못 보냄"); return; }
-  if (s_hello_tries < 5) {
-    s_hello_tries++;
-    s_hello_timer = app_timer_register(2000, hello_timer_cb, NULL);
-  } else {
-    set_top("폰에 못 보냄");
-  }
+  if (s_hello_tries >= 10) set_top("폰에 못 보냄");   // 인사 다시 보내기는 hello_timer_cb 가 함
 }
 
 // ---------- 메뉴 창 (가운데 버튼) ----------

@@ -23,7 +23,8 @@ class NaviPebbleService : BasePebbleListenerService() {
         WatchBridge.watchAppOpen = true
         val cmd = (data[1u] as? PebbleDictionaryItem.UInt8)?.value?.toInt()
             ?: (data[1u]?.value as? Number)?.toInt()
-        if (cmd == 1) WatchBridge.sendCurrent(applicationContext)   // 시계 앱이 막 열림
+        NaviStore.noteFromWatch("명령 $cmd")   // 화면 표시용: 시계 → 폰 신호가 오는지 확인
+        if (cmd == 1) WatchBridge.sendCurrentSoon(applicationContext)   // 시계 앱이 막 열림
         if (cmd != null && cmd in 3..9) {                             // 지도 둘러보기·검색·길찾기 (Browse.kt)
             val query = (data[12u] as? PebbleDictionaryItem.Text)?.value
             val index = (data[13u] as? PebbleDictionaryItem.UInt8)?.value?.toInt()
@@ -34,8 +35,12 @@ class NaviPebbleService : BasePebbleListenerService() {
         return ReceiveResult.Ack
     }
 
+    // 시계에서 길안내 앱이 열림: 인사(CMD 1)가 안 닿아도 지금 상태를 먼저 보내 줌
     override fun onAppOpened(watchappUUID: UUID, watch: WatchIdentifier) {
-        if (watchappUUID == WatchBridge.APP_UUID) WatchBridge.watchAppOpen = true
+        if (watchappUUID != WatchBridge.APP_UUID) return
+        WatchBridge.watchAppOpen = true
+        NaviStore.noteFromWatch("앱 열림")
+        WatchBridge.sendCurrentSoon(applicationContext)
     }
 
     override fun onAppClosed(watchappUUID: UUID, watch: WatchIdentifier) {

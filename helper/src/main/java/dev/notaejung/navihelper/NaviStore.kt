@@ -24,6 +24,13 @@ object NaviStore {
     var lastGuide: Guide? = null       // 마지막으로 읽은 안내
     var lastTexts: List<String> = emptyList()
     var lastWatchResult = ""           // 마지막 시계 전송 결과 (화면 표시용)
+    var lastFromWatch = ""             // 시계에서 받은 마지막 신호 (화면 표시용)
+
+    // 시계 → 폰 신호를 받았다고 기록 (시각과 함께)
+    fun noteFromWatch(what: String) {
+        lastFromWatch = "$what (${DateFormat.format("HH:mm:ss", System.currentTimeMillis())})"
+        changed()
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val watchers = mutableListOf<() -> Unit>()
