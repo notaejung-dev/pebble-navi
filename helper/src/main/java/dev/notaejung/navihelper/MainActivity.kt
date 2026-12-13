@@ -56,7 +56,7 @@ class MainActivity : Activity() {
             setText(MapUpdater.clientSecret(this@MainActivity))
         }
         preview = ImageView(this).apply { adjustViewBounds = true }
-        sIdInput = EditText(this).apply { hint = "검색 Client ID (비워 두면 지도 키로 시도)"; setSingleLine(); setText(SearchKeys.id(this@MainActivity)) }
+        sIdInput = EditText(this).apply { hint = "검색 Client ID (NAVER API HUB)"; setSingleLine(); setText(SearchKeys.id(this@MainActivity)) }
         sSecretInput = EditText(this).apply {
             hint = "검색 Client Secret"; setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -269,7 +269,7 @@ class MainActivity : Activity() {
 
         // 3-2) 검색·길찾기 (시계 메뉴에서 쓰는 기능)
         section("3-2. 장소 검색·길찾기")
-        line("시계 메뉴의 '장소 검색'은 네이버 지역 검색을 써요. 먼저 위의 지도 키로 해 보고, 안 되면 developers.naver.com 의 검색 API 키를 여기에 넣어 주세요.", ok = null)
+        line("시계 메뉴의 '장소 검색'은 네이버 지역 검색을 써요. 네이버 클라우드 콘솔의 NAVER API HUB에서 '지역' 검색을 넣은 Application의 Client ID·Secret을 여기에 넣어 주세요. (예전 개발자센터 검색 키도 2027년 6월까지는 돼요)", ok = null)
         for (v in listOf(sIdInput, sSecretInput)) { (v.parent as? LinearLayout)?.removeView(v); root.addView(v) }
         button("검색 키 저장") {
             SearchKeys.save(this, sIdInput.text.toString(), sSecretInput.text.toString())

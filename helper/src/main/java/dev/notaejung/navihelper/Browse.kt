@@ -205,18 +205,30 @@ object Browse {
 
     private fun fmtDist(m: Float) = if (m >= 1000) String.format(java.util.Locale.US, "%.1fkm", m / 1000) else "${m.toInt()}m"
 
-    // 검색 한 번 (키 종류에 따라 주소·머리글이 다름)
+    // 검색 한 번.
+    // 검색 칸에 키가 있으면: ① NAVER API HUB(2026-07-31 이후 새 검색 키는 여기서만 발급) → 거절(401·403)되면
+    // ② 예전 네이버 개발자센터 주소(기존 키는 2027-06-30까지 동작). 검색 칸이 비었으면 지도 키로 API HUB 시도.
     private fun localSearch(ctx: Context, q: String): List<Place> {
         val enc = URLEncoder.encode(q, "UTF-8")
-        val devId = SearchKeys.id(ctx)
-        val (url, headers) = if (devId.isNotBlank()) {
-            "https://openapi.naver.com/v1/search/local.json?query=$enc&display=5&start=1&sort=random" to
-                mapOf("X-Naver-Client-Id" to devId, "X-Naver-Client-Secret" to SearchKeys.secret(ctx))
-        } else {
-            "https://naverapihub.apigw.ntruss.com/search/v1/local?query=$enc&display=5&start=1&sort=random&format=json" to
-                mapOf("X-NCP-APIGW-API-KEY-ID" to MapUpdater.clientId(ctx), "X-NCP-APIGW-API-KEY" to MapUpdater.clientSecret(ctx))
+        val hubUrl = "https://naverapihub.apigw.ntruss.com/search/v1/local?query=$enc&display=5&start=1&sort=random&format=json"
+        val devUrl = "https://openapi.naver.com/v1/search/local.json?query=$enc&display=5&start=1&sort=random"
+        val id = SearchKeys.id(ctx)
+        if (id.isBlank()) {
+            return parseLocal(httpGet(hubUrl, mapOf("X-NCP-APIGW-API-KEY-ID" to MapUpdater.clientId(ctx), "X-NCP-APIGW-API-KEY" to MapUpdater.clientSecret(ctx))))
         }
-        return parseLocal(httpGet(url, headers))
+        val secret = SearchKeys.secret(ctx)
+        return try {
+            parseLocal(httpGet(hubUrl, mapOf("X-NCP-APIGW-API-KEY-ID" to id, "X-NCP-APIGW-API-KEY" to secret)))
+        } catch (hubErr: IllegalStateException) {
+            if (!(hubErr.message.orEmpty().startsWith("HTTP 401") || hubErr.message.orEmpty().startsWith("HTTP 403"))) throw hubErr
+            Log.i(NaviStore.TAG, "API HUB 거절 → 개발자센터 주소로 다시: ${hubErr.message}")
+            try {
+                parseLocal(httpGet(devUrl, mapOf("X-Naver-Client-Id" to id, "X-Naver-Client-Secret" to secret)))
+            } catch (devErr: IllegalStateException) {
+                // 둘 다 거절: 키가 틀렸거나 검색(지역) API를 신청하지 않음 — API HUB 쪽 오류를 보여 줌
+                throw IllegalStateException("검색 키 거절 (API HUB: ${hubErr.message.orEmpty().take(60)})")
+            }
+        }
     }
 
     /**
@@ -373,5 +385,5 @@ object SearchKeys {
     fun id(ctx: Context) = prefs(ctx).getString("id", "").orEmpty()
     fun secret(ctx: Context) = prefs(ctx).getString("secret", "").orEmpty()
     fun save(ctx: Context, id: String, secret: String) =
-        prefs(ctx).edit().putString("id", id.trim()).putString("secret", secret.trim()).apply()
+        prefs(ctx).edit().putString("id", id.filter { it.code in 33..126 }).putString("secret", secret.filter { it.code in 33..126 }).apply()
 }
