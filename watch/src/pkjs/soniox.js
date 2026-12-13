@@ -1,0 +1,118 @@
+// =============================================================
+// Soniox 음성 인식 (폰 쪽, PebbleKit JS)
+// 시계 마이크에서 받은 소리(16비트 PCM)를 WAV로 묶어 Soniox에 올리고 글자로 받아 온다.
+// 순서: 파일 올리기 → 글자 변환 요청 → 끝날 때까지 확인 → 결과 받기 → Soniox 서버에서 지우기
+// =============================================================
+var BASE = 'https://api.soniox.com';
+var MODEL = 'stt-async-v6';
+var POLL_MS = 600;        // 변환이 끝났는지 확인하는 간격
+var WAIT_MAX_MS = 40000;  // 이보다 오래 걸리면 포기
+
+// ----- 16비트 모노 PCM 조각들을 WAV 파일(바이트) 하나로 묶기 -----
+function makeWav(chunks, sampleRate) {
+  var total = 0;
+  chunks.forEach(function (c) { total += c.length; });
+  var dataBytes = total * 2;
+  var buf = new Uint8Array(44 + dataBytes);
+  var dv = new DataView(buf.buffer);
+  function str(off, s) { for (var k = 0; k < s.length; k++) buf[off + k] = s.charCodeAt(k); }
+  str(0, 'RIFF'); dv.setUint32(4, 36 + dataBytes, true); str(8, 'WAVE');
+  str(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, sampleRate, true); dv.setUint32(28, sampleRate * 2, true);
+  dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  str(36, 'data'); dv.setUint32(40, dataBytes, true);
+  var off = 44;
+  chunks.forEach(function (c) {
+    for (var k = 0; k < c.length; k++) { dv.setInt16(off, c[k], true); off += 2; }
+  });
+  return buf;
+}
+
+// ----- 인터넷 요청 하나 (JSON 답을 풀어서 돌려줌) -----
+function call(method, path, key, body, isJson, done) {
+  var xhr = new XMLHttpRequest();
+  xhr.open(method, BASE + path, true);
+  xhr.setRequestHeader('Authorization', 'Bearer ' + key);
+  if (isJson) xhr.setRequestHeader('Content-Type', 'application/json');
+  xhr.timeout = 20000;
+  xhr.onload = function () {
+    var data = null;
+    try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch (e) { data = null; }
+    done(xhr.status, data);
+  };
+  xhr.onerror = function () { done(0, null); };
+  xhr.ontimeout = function () { done(0, null); };
+  xhr.send(body);
+}
+
+// 알기 쉬운 오류 글 (시계에 짧게 보여 줌)
+function errText(code, data) {
+  if (code === 0) return '인터넷 연결 안 됨';
+  if (code === 401 || code === 403) return 'Soniox 키 오류';
+  if (code === 402 || code === 429) return 'Soniox 사용 한도 초과';
+  var m = data && (data.message || data.error_message);
+  return 'Soniox 오류 ' + code + (m ? ': ' + String(m).substring(0, 40) : '');
+}
+
+/**
+ * 소리를 글자로 바꾸기.
+ * - key: Soniox API 키
+ * - chunks: Int16Array 조각 목록, sampleRate: 보통 16000
+ * - done(오류 글 또는 null, 알아들은 글)
+ */
+function transcribe(key, chunks, sampleRate, done) {
+  var wav = makeWav(chunks, sampleRate);
+  var fileId = null;
+  var trId = null;
+  var finished = false;
+
+  // 끝낼 때: Soniox 서버에 남은 녹음·결과를 지우고(실패해도 무시) 결과를 알림
+  function finish(err, text) {
+    if (finished) return;
+    finished = true;
+    if (trId) call('DELETE', '/v1/transcriptions/' + trId, key, null, false, function () {});
+    if (fileId) call('DELETE', '/v1/files/' + fileId, key, null, false, function () {});
+    done(err, text);
+  }
+
+  // 1. 파일 올리기
+  var form = new FormData();
+  form.append('file', new Blob([wav], { type: 'audio/wav' }), 'watch.wav');
+  call('POST', '/v1/files', key, form, false, function (code, f) {
+    if (code < 200 || code >= 300 || !f || !f.id) { finish(errText(code, f)); return; }
+    fileId = f.id;
+
+    // 2. 글자 변환 요청 (한국어·영어)
+    var req = JSON.stringify({ model: MODEL, file_id: fileId, language_hints: ['ko', 'en'] });
+    call('POST', '/v1/transcriptions', key, req, true, function (code2, tr) {
+      if (code2 < 200 || code2 >= 300 || !tr || !tr.id) { finish(errText(code2, tr)); return; }
+      trId = tr.id;
+      var until = Date.now() + WAIT_MAX_MS;
+
+      // 3. 끝날 때까지 확인
+      function poll() {
+        call('GET', '/v1/transcriptions/' + trId, key, null, false, function (code3, st) {
+          if (code3 < 200 || code3 >= 300 || !st) { finish(errText(code3, st)); return; }
+          if (st.status === 'error') { finish('음성 인식 실패'); return; }
+          if (st.status !== 'completed') {
+            if (Date.now() > until) { finish('음성 인식이 너무 오래 걸려요'); return; }
+            setTimeout(poll, POLL_MS);
+            return;
+          }
+          // 4. 결과 글 받기
+          call('GET', '/v1/transcriptions/' + trId + '/transcript', key, null, false, function (code4, out) {
+            if (code4 < 200 || code4 >= 300 || !out) { finish(errText(code4, out)); return; }
+            var text = out.text || '';
+            if (!text && out.tokens) text = out.tokens.map(function (t) { return t.text; }).join('');
+            text = text.replace(/\s+/g, ' ').trim();
+            if (!text) { finish('말을 알아듣지 못했어요'); return; }
+            finish(null, text);
+          });
+        });
+      }
+      setTimeout(poll, POLL_MS);
+    });
+  });
+}
+
+module.exports = { transcribe: transcribe, makeWav: makeWav };

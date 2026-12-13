@@ -3,3 +3,4 @@ build/
 local.properties
 *.keystore
 ci-result/
+.lock-waf*

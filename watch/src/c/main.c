@@ -6,6 +6,8 @@
 // - 길안내가 아닐 때는 지도 둘러보기 (GMap과 같은 사용법): 내 위치·장소 검색(음성)·고른 장소 핀·길찾기
 // - 위 버튼: 확대, 아래 버튼: 축소, 가운데 버튼: 메뉴, 뒤로 버튼: 앱 종료
 //   메뉴: 내 위치 / 장소 검색 / 검색 결과 보기 / 길찾기(폰에서 네이버지도 도보 길찾기 열기) / 선택 지우기 / 지도↔큰 화살표
+// - 장소 검색 음성: 시계 마이크 소리를 폰 쪽 프로그램(src/pkjs)으로 보내 Soniox로 글자로 바꿈
+//   (마이크를 못 쓰거나 Soniox 키가 없으면 Pebble 기본 받아쓰기)
 #include <pebble.h>
 
 // ---- 화면 배치 (emery 200×228) ----
@@ -70,6 +72,23 @@ static Window *s_menu_win, *s_results_win;
 static MenuLayer *s_menu_layer, *s_results_layer;
 static DictationSession *s_dict;
 static int s_last_cmd;                  // 마지막으로 폰에 보낸 명령 (못 보냈을 때 안내용)
+
+// ---- 음성 검색 (시계 마이크 → 폰 쪽 프로그램 src/pkjs → Soniox) ----
+// 시계 → 폰 쪽 프로그램: CMD 20 = 말 끝(SKEY 함께), 21 = 취소  (도우미 앱은 이 번호를 무시)
+// 폰 쪽 프로그램 → 시계: CMD 30 = 마이크 꺼(말 끝 감지), 31 = 결과(QUERY 또는 TOAST=오류)
+// 도우미 앱 → 시계: SKEY = Soniox 키 (시계에 저장해 두고 말 끝 때 폰 쪽 프로그램에 넘김)
+enum { CMD_LISTEN_END = 20, CMD_LISTEN_CANCEL = 21 };
+enum { PK_MIC_STOP = 30, PK_RESULT = 31 };
+#define PERSIST_SKEY 1
+#define LISTEN_MAX_MS 30000             // 최대 30초 듣기
+static char s_skey[100];                // Soniox 키
+static Window *s_listen_win;
+static Layer *s_listen_layer;
+static bool s_listening;                // 지금 듣는 중인지
+static bool s_mic_started;              // 폰이 소리를 받기 시작했는지
+static AppTimer *s_listen_timer;
+static void finish_listening(void);
+static void voice_result(DictionaryIterator *iter);
 
 // 네이버지도 느낌의 초록 (흑백 시계에서는 검정)
 #define GREEN PBL_IF_COLOR_ELSE(GColorIslamicGreen, GColorBlack)
@@ -273,12 +292,17 @@ static void toast_timer_cb(void *data) {
   layer_mark_dirty(s_canvas);
 }
 
-// 짧은 안내 글 띄우기 (3초 뒤 사라짐)
-static void show_toast(const char *t) {
+// 짧은 안내 글 띄우기 (ms 뒤 사라짐)
+static void show_toast_for(const char *t, uint32_t ms) {
   snprintf(s_toast, sizeof(s_toast), "%s", t ? t : "");
   if (s_toast_timer) app_timer_cancel(s_toast_timer);
-  s_toast_timer = app_timer_register(3000, toast_timer_cb, NULL);
+  s_toast_timer = app_timer_register(ms, toast_timer_cb, NULL);
   layer_mark_dirty(s_canvas);
+}
+
+// 짧은 안내 글 띄우기 (3초 뒤 사라짐)
+static void show_toast(const char *t) {
+  show_toast_for(t, 3000);
 }
 
 static void set_top(const char *s) {
@@ -465,6 +489,23 @@ static void results_received(DictionaryIterator *iter, int count) {
 
 // 폰에서 안내·지도가 옴
 static void inbox_received(DictionaryIterator *iter, void *context) {
+  // 도우미 앱이 보낸 Soniox 키: 시계에 저장
+  Tuple *sk = dict_find(iter, MESSAGE_KEY_SKEY);
+  if (sk && sk->type == TUPLE_CSTRING) {
+    s_phone_ok = true;
+    snprintf(s_skey, sizeof(s_skey), "%s", sk->value->cstring);
+    if (s_skey[0]) persist_write_string(PERSIST_SKEY, s_skey);
+    else persist_delete(PERSIST_SKEY);
+    return;
+  }
+  // 폰 쪽 프로그램(음성 검색)이 보낸 것
+  Tuple *cmd = dict_find(iter, MESSAGE_KEY_CMD);
+  if (cmd) {
+    int c = tuple_int(cmd);
+    if (c == PK_MIC_STOP) finish_listening();
+    else if (c == PK_RESULT) voice_result(iter);
+    return;
+  }
   if (dict_find(iter, MESSAGE_KEY_IMG)) { s_phone_ok = true; image_chunk(iter); return; }
   Tuple *toast = dict_find(iter, MESSAGE_KEY_TOAST);
   if (toast && toast->type == TUPLE_CSTRING) { s_phone_ok = true; show_toast(toast->value->cstring); return; }
@@ -538,31 +579,177 @@ static void menu_draw(GContext *ctx, const Layer *cell, MenuIndex *idx, void *da
   menu_cell_basic_draw(ctx, cell, t, sub, NULL);
 }
 
-// 받아쓰기(음성 인식) 결과: 글이 나오면 폰에 검색을 부탁
+// 알아들은 글로 폰 도우미에 검색을 부탁
+static void search_text(const char *text) {
+  char msg[128];
+  snprintf(msg, sizeof(msg), "'%s' 검색 중…", text);
+  show_toast(msg);
+#ifdef DEMO
+  demo_results();
+#else
+  send_cmd(CMD_SEARCH, text, -1);
+#endif
+}
+
+// Pebble 기본 받아쓰기 결과
 static void dict_cb(DictationSession *ses, DictationSessionStatus st, char *text, void *ctx) {
   if (st == DictationSessionStatusSuccess && text && text[0]) {
-    char msg[128];
-    snprintf(msg, sizeof(msg), "'%s' 검색 중…", text);
-    show_toast(msg);
-#ifdef DEMO
-    demo_results();
-#else
-    send_cmd(CMD_SEARCH, text, -1);
-#endif
+    search_text(text);
   } else if (st != DictationSessionStatusFailureTranscriptionRejected) {
     show_toast("음성 입력 실패");
   }
 }
 
+// Pebble 기본 받아쓰기 (마이크 스트리밍을 못 쓸 때)
+static void start_dictation(void) {
+  if (!s_dict) s_dict = dictation_session_create(256, dict_cb, NULL);
+  if (!s_dict) { show_toast("음성 입력을 쓸 수 없어요"); return; }
+  dictation_session_enable_confirmation(s_dict, true);   // 알아들은 글을 보여 주고 확인
+  dictation_session_start(s_dict);
+}
+
+// Soniox 결과: 글이 오면 검색, 오류면 안내
+static void voice_result(DictionaryIterator *iter) {
+  Tuple *q = dict_find(iter, MESSAGE_KEY_QUERY);
+  const char *qs = (q && q->type == TUPLE_CSTRING) ? q->value->cstring : NULL;
+  if (qs && *qs) { search_text(qs); return; }
+  Tuple *t = dict_find(iter, MESSAGE_KEY_TOAST);
+  show_toast(t && t->type == TUPLE_CSTRING ? t->value->cstring : "음성 인식 실패");
+}
+
+// 마이크 끄기 (켜져 있을 때만)
+static void mic_off(void) {
+  if (s_listen_timer) { app_timer_cancel(s_listen_timer); s_listen_timer = NULL; }
+#if defined(PBL_MICROPHONE) && !defined(PBL_SDK_FROZEN)
+  if (mic_stream_to_phone_is_active()) mic_stream_to_phone_stop();
+#endif
+}
+
+// 폰 쪽 프로그램에 짧은 명령 보내기 (Soniox 키 함께)
+static bool send_listen_cmd(int cmd) {
+  DictionaryIterator *it;
+  if (app_message_outbox_begin(&it) != APP_MSG_OK) return false;
+  dict_write_uint8(it, MESSAGE_KEY_CMD, cmd);
+  if (cmd == CMD_LISTEN_END) dict_write_cstring(it, MESSAGE_KEY_SKEY, s_skey);
+  s_last_cmd = cmd;
+  return app_message_outbox_send() == APP_MSG_OK;
+}
+
+// 말 끝: 마이크를 끄고 폰 쪽 프로그램에 "이 소리로 글자를 만들어 줘"
+static void finish_listening(void) {
+  if (!s_listening) return;
+  s_listening = false;
+  mic_off();
+  if (s_listen_win && window_stack_contains_window(s_listen_win)) window_stack_remove(s_listen_win, true);
+  if (send_listen_cmd(CMD_LISTEN_END)) show_toast_for("알아듣는 중…", 20000);
+  else show_toast("폰에 못 보냄 (잠시 뒤 다시)");
+}
+
+// 듣기 취소 (뒤로 버튼)
+static void cancel_listening(void) {
+  if (!s_listening) return;
+  s_listening = false;
+  mic_off();
+  send_listen_cmd(CMD_LISTEN_CANCEL);
+}
+
+static void listen_timeout(void *ctx) {
+  s_listen_timer = NULL;
+  finish_listening();   // 최대 시간이 지나면 거기까지로
+}
+
+// "듣는 중" 화면: 원(폰이 소리를 받기 시작하면 초록으로 채움) + 안내 글
+static void listen_draw(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_unobstructed_bounds(layer);
+  int cx = b.size.w / 2;
+  int top = b.origin.y + b.size.h / 2 - 70;
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_context_set_stroke_width(ctx, 3);
+  graphics_draw_circle(ctx, GPoint(cx, top + 22), 18);
+  if (s_mic_started) {
+    graphics_context_set_fill_color(ctx, GREEN);
+    graphics_fill_circle(ctx, GPoint(cx, top + 22), 10);
+  }
+  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_draw_text(ctx, "듣는 중…", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                     GRect(0, top + 46, b.size.w, 30), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+  graphics_context_set_text_color(ctx, PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack));
+  graphics_draw_text(ctx, "찾을 장소를 말하세요", fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                     GRect(0, top + 76, b.size.w, 24), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+  graphics_draw_text(ctx, "가운데: 끝 · 왼쪽: 취소", fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                     GRect(0, top + 104, b.size.w, 20), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+}
+
+static void listen_select_click(ClickRecognizerRef r, void *ctx) { finish_listening(); }
+static void listen_back_click(ClickRecognizerRef r, void *ctx) {
+  cancel_listening();
+  window_stack_remove(s_listen_win, true);
+}
+static void listen_click_config(void *ctx) {
+  window_single_click_subscribe(BUTTON_ID_SELECT, listen_select_click);
+  window_single_click_subscribe(BUTTON_ID_BACK, listen_back_click);
+}
+
+static void listen_win_load(Window *w) {
+  Layer *root = window_get_root_layer(w);
+  s_listen_layer = layer_create(layer_get_bounds(root));
+  layer_set_update_proc(s_listen_layer, listen_draw);
+  layer_add_child(root, s_listen_layer);
+  window_set_click_config_provider(w, listen_click_config);
+}
+static void listen_win_unload(Window *w) {
+  layer_destroy(s_listen_layer);
+  s_listen_layer = NULL;
+}
+
+#if defined(PBL_MICROPHONE) && !defined(PBL_SDK_FROZEN)
+// 폰이 소리를 받기 시작함
+static void mic_started(void *ctx) {
+  s_mic_started = true;
+  if (s_listen_layer) layer_mark_dirty(s_listen_layer);
+}
+
+// 마이크가 멈춤: 처음부터 거절(권한 없음 등)이면 기본 받아쓰기로, 듣던 중이면 거기까지로
+static void mic_stopped(MicStreamStopReason reason, void *ctx) {
+  if (!s_listening) return;
+  if (!s_mic_started) {
+    s_listening = false;
+    if (s_listen_timer) { app_timer_cancel(s_listen_timer); s_listen_timer = NULL; }
+    if (s_listen_win && window_stack_contains_window(s_listen_win)) window_stack_remove(s_listen_win, false);
+    start_dictation();
+    return;
+  }
+  finish_listening();
+}
+#endif
+
+// 메뉴의 "장소 검색"
 static void start_search(void) {
 #ifdef DEMO
   demo_results();   // 에뮬레이터에는 마이크가 없어서 예시 결과로
   return;
 #endif
-  if (!s_dict) s_dict = dictation_session_create(256, dict_cb, NULL);
-  if (!s_dict) { show_toast("음성 입력을 쓸 수 없어요"); return; }
-  dictation_session_enable_confirmation(s_dict, true);   // 알아들은 글을 보여 주고 확인
-  dictation_session_start(s_dict);
+#if defined(PBL_MICROPHONE) && !defined(PBL_SDK_FROZEN)
+  if (!s_skey[0]) { start_dictation(); return; }   // Soniox 키가 아직 없음
+  s_mic_started = false;
+  MicStreamStartResult r = mic_stream_to_phone_start((MicStreamHandlers){
+    .started = mic_started,
+    .stopped = mic_stopped,
+  }, NULL);
+  if (r != MicStreamStartOk) { start_dictation(); return; }
+  s_listening = true;
+  if (!s_listen_win) {
+    s_listen_win = window_create();
+    window_set_window_handlers(s_listen_win, (WindowHandlers){ .load = listen_win_load, .unload = listen_win_unload });
+  }
+  window_stack_push(s_listen_win, true);
+  s_listen_timer = app_timer_register(LISTEN_MAX_MS, listen_timeout, NULL);
+#else
+  start_dictation();
+#endif
 }
 
 static void menu_select(MenuLayer *m, MenuIndex *idx, void *ctx) {
@@ -718,6 +905,7 @@ static void init(void) {
   app_message_register_outbox_failed(outbox_failed);
   // 받는 칸: 지도 조각(2000바이트)+머리 부분이 들어가게
   app_message_open(2200, 300);   // 보내는 칸: 검색어(한글 최대 약 80자)
+  if (persist_exists(PERSIST_SKEY)) persist_read_string(PERSIST_SKEY, s_skey, sizeof(s_skey));
 
   s_win = window_create();
   window_set_window_handlers(s_win, (WindowHandlers){ .load = win_load, .unload = win_unload });
@@ -734,6 +922,8 @@ static void init(void) {
 
 static void deinit(void) {
   light_enable(false);   // 왼쪽(뒤로) 버튼으로 나가거나 앱이 닫힐 때: 불을 원래대로
+  mic_off();
+  if (s_listen_win) window_destroy(s_listen_win);
   window_destroy(s_win);
   if (s_menu_win) window_destroy(s_menu_win);
   if (s_results_win) window_destroy(s_results_win);

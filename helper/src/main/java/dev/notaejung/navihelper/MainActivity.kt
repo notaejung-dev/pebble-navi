@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var secretInput: EditText
     private lateinit var sIdInput: EditText      // 검색 키 (developers.naver.com, 넣지 않아도 됨)
     private lateinit var sSecretInput: EditText
+    private lateinit var sonioxInput: EditText   // 장소 검색 음성용 Soniox 키
     private lateinit var preview: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +61,11 @@ class MainActivity : Activity() {
             hint = "검색 Client Secret"; setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(SearchKeys.secret(this@MainActivity))
+        }
+        sonioxInput = EditText(this).apply {
+            hint = "Soniox API 키"; setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(SonioxKey.get(this@MainActivity))
         }
         render()
         autoTest(intent)
@@ -273,6 +279,16 @@ class MainActivity : Activity() {
         if (Browse.lastSearchStatus.isNotEmpty())
             line(Browse.lastSearchStatus, ok = !Browse.lastSearchStatus.contains("실패"))
         Browse.selected?.let { line("고른 장소: ${it.name} (${it.addr})", ok = null) }
+        // 장소 검색 음성: Soniox (키가 없으면 시계가 Pebble 기본 받아쓰기를 씀)
+        line("음성 검색(Soniox): 키를 넣으면 시계 마이크 소리를 Soniox가 알아들어요. 비워 두면 Pebble 기본 받아쓰기.", ok = null)
+        (sonioxInput.parent as? LinearLayout)?.removeView(sonioxInput); root.addView(sonioxInput)
+        button("Soniox 키 저장 (시계로 보내기)") {
+            SonioxKey.save(this, sonioxInput.text.toString())
+            WatchBridge.sendSonioxKey(this)
+            Browse.lastSearchStatus = if (SonioxKey.get(this).isNotBlank()) "Soniox 키 저장됨 — 시계 길안내 앱이 열려 있으면 바로, 아니면 다음에 열 때 전달" else "Soniox 키 비움 (Pebble 받아쓰기)"
+            render()
+        }
+        line(if (SonioxKey.get(this).isNotBlank()) "Soniox 키: 있음" else "Soniox 키: 없음", ok = SonioxKey.get(this).isNotBlank())
         // 시계에서 누른 길찾기로 폰에 네이버지도를 띄우려면 '다른 앱 위에 표시'가 필요
         if (Settings.canDrawOverlays(this)) {
             line("다른 앱 위에 표시: 허용됨 — 시계에서 길찾기를 누르면 네이버지도가 바로 열려요", ok = true)

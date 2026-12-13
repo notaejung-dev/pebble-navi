@@ -38,6 +38,7 @@ object WatchBridge {
     private const val K_RNAME = 16u  // 결과 이름
     private const val K_RADDR = 17u  // 결과 보조 줄 ("350m · 주소")
     private const val K_TOAST = 18u  // 시계 아래쪽에 잠깐 보이는 안내 글
+    private const val K_SKEY = 19u   // Soniox 키 (시계가 저장해 두고 음성 검색 때 씀, 빈 글이면 지움)
     private const val IMG_CHUNK = 2000  // 한 번에 보내는 그림 크기 (짝수, 시계 받는 칸보다 작게)
 
     @Volatile var watchAppOpen = false   // 시계에서 길안내 앱이 열려 있는지
@@ -129,8 +130,15 @@ object WatchBridge {
         sendCurrent(ctx)
     }
 
+    // Soniox 키를 시계로 (시계가 저장해 두고, 장소 검색 때 시계 앱의 폰 쪽 프로그램에 넘김)
+    fun sendSonioxKey(ctx: Context) {
+        val key = SonioxKey.get(ctx)
+        scope.launch { lock.withLock { push(ctx, "Soniox 키", mapOf(K_SKEY to PebbleDictionaryItem.Text(key.take(96)))) } }
+    }
+
     // 시계 앱이 막 열렸을 때: 지금 상태를 바로 보냄 (진동 없이)
     fun sendCurrent(ctx: Context) {
+        sendSonioxKey(ctx)
         val g = NaviStore.lastGuide
         if (NaviStore.active && g != null) {
             sendGuide(ctx, g, vibrate = false, reopen = false, force = true)

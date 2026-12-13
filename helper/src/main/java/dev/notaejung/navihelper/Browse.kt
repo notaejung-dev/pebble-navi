@@ -338,6 +338,13 @@ object Browse {
 }
 
 /** 검색용 키 (developers.naver.com 의 검색 API 키, 넣지 않으면 지도 키로 시도). 폰 안에만 저장 */
+/** 장소 검색 음성용 Soniox 키 (이 폰에만 저장, 시계 앱이 열릴 때 시계로 넘겨 둠) */
+object SonioxKey {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("soniox", Context.MODE_PRIVATE)
+    fun get(ctx: Context) = prefs(ctx).getString("key", "").orEmpty()
+    fun save(ctx: Context, key: String) = prefs(ctx).edit().putString("key", key.trim()).apply()
+}
+
 object SearchKeys {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("search", Context.MODE_PRIVATE)
     fun id(ctx: Context) = prefs(ctx).getString("id", "").orEmpty()
