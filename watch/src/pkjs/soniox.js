@@ -38,6 +38,7 @@ function call(method, path, key, body, isJson, done) {
   xhr.onload = function () {
     var data = null;
     try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch (e) { data = null; }
+    if (xhr.status >= 300) console.log('Soniox ' + method + ' ' + path + ' -> ' + xhr.status + ' ' + String(xhr.responseText || '(내용 없음)').substring(0, 120));
     done(xhr.status, data);
   };
   xhr.onerror = function () { done(0, null); };
@@ -48,7 +49,9 @@ function call(method, path, key, body, isJson, done) {
 // 알기 쉬운 오류 글 (시계에 짧게 보여 줌)
 function errText(code, data) {
   if (code === 0) return '인터넷 연결 안 됨';
-  if (code === 401 || code === 403) return 'Soniox 키 오류';
+  // Pebble 앱이 접속을 막으면 내용 없는 403이 옴 (Soniox가 보내는 오류는 JSON 내용이 있음)
+  if (code === 403 && !data) return 'Pebble 앱이 막음: 길안내 앱 인터넷 권한 허용 필요';
+  if (code === 401 || code === 403) return 'Soniox 키 오류 (' + code + ')';
   if (code === 402 || code === 429) return 'Soniox 사용 한도 초과';
   var m = data && (data.message || data.error_message);
   return 'Soniox 오류 ' + code + (m ? ': ' + String(m).substring(0, 40) : '');
